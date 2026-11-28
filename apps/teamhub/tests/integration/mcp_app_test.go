@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/app"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/config"
@@ -148,13 +149,23 @@ func TestMcpAppFromConfirmationThroughAppToolCall(t *testing.T) {
 	}, "approve-"+receipt.ID); code != http.StatusOK {
 		t.Fatalf("approve: %d %s", code, body)
 	}
+	// Approval records the decision and queues its run. The App message exists
+	// only after that run succeeds, and a failed run must not
+	// wait out the deadline.
 	var decisionStatus, decisionMessageID string
-	if err := env.pool.QueryRow(t.Context(),
-		`SELECT status, message_id FROM decisions WHERE id=$1`, receipt.ID).Scan(&decisionStatus, &decisionMessageID); err != nil {
-		t.Fatal(err)
-	}
-	if decisionStatus != "succeeded" {
-		t.Fatalf("decision reached %s", decisionStatus)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		if err := env.pool.QueryRow(t.Context(),
+			`SELECT status, message_id FROM decisions WHERE id=$1`, receipt.ID).Scan(&decisionStatus, &decisionMessageID); err != nil {
+			t.Fatal(err)
+		}
+		if decisionStatus == "succeeded" {
+			break
+		}
+		if decisionStatus == "failed" || decisionStatus == "unknown" || time.Now().After(deadline) {
+			t.Fatalf("decision reached %s", decisionStatus)
+		}
+		time.Sleep(25 * time.Millisecond)
 	}
 	if provider.calls.Load() != 1 || provider.resourceReads.Load() != 1 {
 		t.Fatalf("approval called %d tools and read %d resources", provider.calls.Load(), provider.resourceReads.Load())
@@ -322,8 +333,8 @@ func TestMcpAppCallInAThreadResolvesParentMembership(t *testing.T) {
 	}
 
 	code, _, body = env.request(alice, http.MethodPost, "/v0/rooms/"+roomID+"/messages", map[string]any{
-		"body":     "thread root",
-		"segments": []map[string]any{{"type": "text", "content": "thread root"}},
+		"raw_message": "thread root",
+		"segments":    []map[string]any{{"type": "text", "content": "thread root"}},
 	}, "mcp-app-thread-root")
 	if code != http.StatusCreated {
 		t.Fatalf("create root: %d %s", code, body)
@@ -333,7 +344,7 @@ func TestMcpAppCallInAThreadResolvesParentMembership(t *testing.T) {
 	}
 	decode(t, body, &root)
 	code, _, body = env.request(alice, http.MethodPost,
-		"/v0/rooms/"+roomID+"/messages/"+root.ID+"/thread", map[string]any{}, "mcp-app-thread")
+		"/v0/rooms/"+roomID+"/messages/"+root.ID+"/thread", nil, "mcp-app-thread")
 	if code != http.StatusCreated && code != http.StatusOK {
 		t.Fatalf("create Thread: %d %s", code, body)
 	}
@@ -347,7 +358,12 @@ func TestMcpAppCallInAThreadResolvesParentMembership(t *testing.T) {
 	const cardID, decisionID, appID = "mcp_app_thread_card", "mcp_app_thread_decision", "mcp_app_thread_app"
 	if _, err := env.pool.Exec(t.Context(), `INSERT INTO messages(id,tenant_id,room_id,author_actor_id,body,segments,
  card_context_message_id,message_kind,created_at,human_waiting,continues)
- VALUES ($1,$2,$3,'actor_acme_official','card','[]'::jsonb,NULL,'conversation',clock_timestamp(),false,false)`,
+ VALUES ($1,$2,$3,'actor_acme_official','card','[{"type":"text","content":"card"}]'::jsonb,NULL,'conversation',clock_timestamp(),false,false)`,
+		cardID, acmeTenant, thread.Room.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.pool.Exec(t.Context(), `INSERT INTO message_cards(message_id,tenant_id,room_id,decision_owner_actor_id,card_type,intent)
+ VALUES ($1,$2,$3,'actor_acme_alice','personal_notice','decision_requested')`,
 		cardID, acmeTenant, thread.Room.ID); err != nil {
 		t.Fatal(err)
 	}
