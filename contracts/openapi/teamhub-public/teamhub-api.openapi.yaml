@@ -1955,6 +1955,81 @@ paths:
           $ref: '../components/common.yaml#/components/responses/NotFound'
         '409':
           $ref: '../components/common.yaml#/components/responses/Conflict'
+  /v0/rooms/{roomId}/messages/{messageId}/mcp-app/tool-calls:
+    parameters:
+      - $ref: '#/components/parameters/RoomId'
+      - $ref: '#/components/parameters/MessageId'
+    post:
+      tags: [Messages]
+      operationId: callMcpAppTool
+      summary: Run one tool the MCP App in this Message asks for.
+      description: >-
+        Authorized by Room membership plus the succeeded connector write decision this
+        Message's card context points at: only the Human who confirmed that decision may act,
+        and only while they still own the connection. The request never carries the connection,
+        its credentials, or the caller; the tool runs at the connection's current revision. A
+        tool-reported isError is a normal 200 answer, and an uncertain call is never retried.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../components/messages.yaml#/components/schemas/McpAppToolCallRequest'
+      responses:
+        '200':
+          description: The tool's CallToolResult, unchanged.
+          content:
+            application/json:
+              schema:
+                $ref: '../components/messages.yaml#/components/schemas/McpAppToolCallResult'
+        '400':
+          description: The body is not exactly a tool name and JSON object arguments (INVALID_REQUEST).
+          content:
+            application/json:
+              schema:
+                $ref: '../components/common.yaml#/components/schemas/ErrorResponse'
+        '401':
+          $ref: '../components/common.yaml#/components/responses/Unauthenticated'
+        '403':
+          description: >-
+            The caller did not confirm this snapshot, is no longer the connection owner, or the
+            tool is not exposed to Apps (MCP_APP_FORBIDDEN, MCP_APP_TOOL_NOT_ALLOWED).
+          content:
+            application/json:
+              schema:
+                $ref: '../components/common.yaml#/components/schemas/ErrorResponse'
+        '404':
+          description: >-
+            The Room, the Message, or its MCP App snapshot is not visible to this caller
+            (MCP_APP_NOT_FOUND).
+          content:
+            application/json:
+              schema:
+                $ref: '../components/common.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: >-
+            The connection needs new authorization or is otherwise unavailable
+            (MCP_APP_CONNECTION_UNAVAILABLE).
+          content:
+            application/json:
+              schema:
+                $ref: '../components/common.yaml#/components/schemas/ErrorResponse'
+        '502':
+          description: >-
+            The tool call certainly did not run (MCP_APP_CALL_FAILED): a broken handshake, a
+            protocol error answer, or an authorization refusal before dispatch.
+          content:
+            application/json:
+              schema:
+                $ref: '../components/common.yaml#/components/schemas/ErrorResponse'
+        '504':
+          description: >-
+            The tool call may have run (MCP_APP_CALL_UNKNOWN); clients must not retry it
+            automatically.
+          content:
+            application/json:
+              schema:
+                $ref: '../components/common.yaml#/components/schemas/ErrorResponse'
   /v0/rooms/{roomId}/messages/{messageId}/thread:
     parameters:
       - $ref: '#/components/parameters/RoomId'

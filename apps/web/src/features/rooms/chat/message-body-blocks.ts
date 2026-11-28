@@ -3,6 +3,7 @@ import type {
   TeamHubMessageDocumentSegment,
   TeamHubMessageFileSegment,
   TeamHubMessageHtmlFragmentSegment,
+  TeamHubMessageMcpAppSegment,
   TeamHubMessageMeetingNotesSegment,
   TeamHubMessageSegment,
 } from "@/features/teamhub/teamhub-types";
@@ -13,6 +14,7 @@ export type MessageBodyBlock =
   | { kind: "document_card"; segment: TeamHubMessageDocumentSegment }
   | { kind: "file"; segment: TeamHubMessageFileSegment }
   | { kind: "html_fragment"; segment: TeamHubMessageHtmlFragmentSegment }
+  | { kind: "mcp_app"; segment: TeamHubMessageMcpAppSegment }
   | { kind: "meeting_notes"; segment: TeamHubMessageMeetingNotesSegment }
   | { kind: "text"; body: string; segments?: TeamHubMessageSegment[] };
 
@@ -59,6 +61,11 @@ export function messageBodyBlocks(
       blocks.push({ kind: "html_fragment", segment });
       continue;
     }
+    if (segment.type === "mcp_app") {
+      flushText();
+      blocks.push({ kind: "mcp_app", segment });
+      continue;
+    }
     if (segment.type === "meeting_notes") {
       flushText();
       blocks.push({ kind: "meeting_notes", segment });
@@ -75,7 +82,7 @@ export type MessageTextBlock = Extract<MessageBodyBlock, { kind: "text" }>;
 
 /**
  * A Message body as it is laid out: consecutive text shares one bubble, and
- * every file, folder, Document card, or HTML fragment stands on its own
+ * every file, folder, Document card, HTML fragment, or MCP App stands on its own
  * outside the bubble, in segment order. Attachments no file segment names
  * (a person's uploads) follow the content. Each Document appears once.
  */

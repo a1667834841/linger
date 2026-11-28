@@ -2,9 +2,13 @@ import { Profiler, type PropsWithChildren } from "react";
 import { act, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import type { TeamHubClient } from "@/features/teamhub/teamhub-client";
 import { createTeamHubTestSeed } from "@/test/teamhub-seed";
 
 import { useRoomMessageInteractions } from "./use-room-message-interactions";
+
+// These tests never call the server; they exercise the draft-side actions.
+const client = {} as TeamHubClient;
 
 describe("Room Message interactions", () => {
   it("does not commit a render when clearing absent context", () => {
@@ -13,6 +17,7 @@ describe("Room Message interactions", () => {
     const { result } = renderHook(
       () =>
         useRoomMessageInteractions({
+          client,
           mentionOptions: [],
           roomId: "room",
           tenantId: "tenant",
@@ -39,6 +44,7 @@ describe("Room Message interactions", () => {
     const { result, rerender } = renderHook(
       ({ roomId }) =>
         useRoomMessageInteractions({
+          client,
           mentionOptions: [],
           roomId,
           tenantId: message.tenant_id,
@@ -60,6 +66,7 @@ describe("Room Message interactions", () => {
 
     const { result } = renderHook(() =>
       useRoomMessageInteractions({
+        client,
         mentionOptions: [],
         roomId: first.room_id,
         tenantId: first.tenant_id,
@@ -80,6 +87,7 @@ describe("Room Message interactions", () => {
     const { rerender, result } = renderHook(
       ({ roomId }) =>
         useRoomMessageInteractions({
+          client,
           mentionOptions: [],
           roomId,
           tenantId: message.tenant_id,

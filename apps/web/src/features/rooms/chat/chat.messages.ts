@@ -15,6 +15,7 @@ export const chatMessages = defineMessages("chat", {
   addReaction: "Add reaction",
   copyMessage: "Copy message",
   moreMessageActions: "More message actions",
+  mcpAppUnavailable: "This interactive result cannot run here",
   sending: "Sending...",
   deliveryUnknown: "Delivery status unknown",
   notSent: "Not sent",

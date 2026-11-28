@@ -25,6 +25,7 @@ type customMCPCatalog struct {
 
 // CustomMCPClient discovers and invokes tools on behalf of an external connection.
 type CustomMCPClient interface {
+	CallWithUI(context.Context, string, string, custommcp.Tool, map[string]any) (custommcp.CallResult, error)
 	Discover(context.Context, string, string) ([]custommcp.Tool, error)
 	Call(context.Context, string, string, string, map[string]any) (json.RawMessage, error)
 }
@@ -50,6 +51,7 @@ type CustomMCPConnection struct {
 // ConfigureCustomMCP installs the client and optional encryption key. The policy configures the default client.
 func (s *Service) ConfigureCustomMCP(box *secretbox.Box, client CustomMCPClient, policy custommcp.NetworkPolicy) {
 	oauth := custommcp.NewClient(policy)
+	oauth.SetLogger(s.logger)
 	if client == nil {
 		client = oauth
 	}
@@ -263,57 +265,102 @@ func (s *Service) CustomMCPTools(ctx context.Context, connection AgentToolConnec
 
 // InvokeCustomMCP dispatches a permitted call at the pinned configuration revision.
 func (s *Service) InvokeCustomMCP(ctx context.Context, connection AgentToolConnection, name string, arguments map[string]any) (json.RawMessage, error) {
+	output, err := s.invokeCustomMCP(ctx, connection, name, arguments, nil)
+	return output.Result, err
+}
+
+// InvokeCustomMCPWithUI reads the approved tool's UI before closing its session.
+func (s *Service) InvokeCustomMCPWithUI(ctx context.Context, connection AgentToolConnection, tool custommcp.Tool, arguments map[string]any) (custommcp.CallResult, error) {
+	return s.invokeCustomMCP(ctx, connection, tool.Name, arguments, &tool)
+}
+
+// McpAppCall is a connection's current revision with the catalog verified at
+// that revision. An App tool call resolves the tool and runs it against the same
+// pair, so a connection edited between the two steps cannot mix revisions.
+type McpAppCall struct {
+	ConnectionID string
+	Revision     int64
+	Tools        []custommcp.Tool
+}
+
+// LoadMcpAppCall reads the current active revision of a connection the human
+// owner still holds. The owner is the credential principal here: an App action
+// carries no Agent grant, and a revoked or transferred connection is not found.
+func (s *Service) LoadMcpAppCall(ctx context.Context, ownerActorID, connectionID string) (McpAppCall, error) {
+	var call McpAppCall
+	err := s.pool.QueryRow(ctx, `SELECT c.id, c.revision, m.tools FROM custom_mcp_connections m
+		JOIN external_connections c ON c.id=m.connection_id
+		WHERE c.id=$1 AND c.status='active' AND m.owner_actor_id=$2`, connectionID, ownerActorID).
+		Scan(&call.ConnectionID, &call.Revision, &call.Tools)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return McpAppCall{}, ErrNotFound
+	}
+	return call, err
+}
+
+// InvokeMcpAppCall runs one App tool call at the revision LoadMcpAppCall read.
+func (s *Service) InvokeMcpAppCall(ctx context.Context, ownerActorID string, call McpAppCall, name string, arguments map[string]any) (json.RawMessage, error) {
+	connection := AgentToolConnection{ID: call.ConnectionID, Revision: call.Revision, OwnerActorID: ownerActorID}
+	output, err := s.invokeCustomMCP(ctx, connection, name, arguments, nil)
+	return output.Result, err
+}
+
+func (s *Service) invokeCustomMCP(ctx context.Context, connection AgentToolConnection, name string, arguments map[string]any, tool *custommcp.Tool) (custommcp.CallResult, error) {
 	if s.customMCP == nil {
-		return nil, errors.Join(custommcp.ErrNotDispatched, ErrUnavailable)
+		return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, ErrUnavailable)
 	}
 	access, err := readCustomMCPAccess(ctx, s.pool, connection)
 	if err != nil {
-		return nil, errors.Join(custommcp.ErrNotDispatched, err)
+		return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, err)
 	}
 	if access.oauth {
 		if access.rejected || len(access.sealed) == 0 {
-			return nil, errors.Join(custommcp.ErrNotDispatched, ErrCustomMCPReauthorization)
+			return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, ErrCustomMCPReauthorization)
 		}
 		if access.refreshable && access.refreshDue {
 			access, err = s.refreshCustomMCP(ctx, connection, access, false)
 			if err != nil {
-				return nil, errors.Join(custommcp.ErrNotDispatched, err)
+				return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, err)
 			}
 		} else if access.expired {
-			return nil, errors.Join(custommcp.ErrNotDispatched, ErrCustomMCPReauthorization)
+			return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, ErrCustomMCPReauthorization)
 		}
 	}
-	result, err := s.callCustomMCP(ctx, access, name, arguments)
+	result, err := s.callCustomMCP(ctx, access, name, arguments, tool)
 	if access.oauth && errors.Is(err, custommcp.ErrUnauthorized) && !errors.Is(err, custommcp.ErrForbidden) {
 		failed := err
 		access, err = s.refreshCustomMCP(ctx, connection, access, true)
 		if err != nil {
-			return nil, errors.Join(failed, err)
+			return custommcp.CallResult{}, errors.Join(failed, err)
 		}
 		// HTTP 401 refuses the credentials. Retry once with the replacement token.
-		result, err = s.callCustomMCP(ctx, access, name, arguments)
+		result, err = s.callCustomMCP(ctx, access, name, arguments, tool)
 		if errors.Is(err, custommcp.ErrUnauthorized) && !errors.Is(err, custommcp.ErrForbidden) {
-			return nil, errors.Join(err, s.markCustomMCPAuthorization(ctx, connection.ID, access.sealed, nil))
+			return custommcp.CallResult{}, errors.Join(err, s.markCustomMCPAuthorization(ctx, connection.ID, access.sealed, nil))
 		}
 	}
 	var scope *custommcp.InsufficientScopeError
 	if access.oauth && errors.As(err, &scope) {
-		return nil, errors.Join(err, s.markCustomMCPAuthorization(ctx, connection.ID, access.sealed, &scope.Scope))
+		return custommcp.CallResult{}, errors.Join(err, s.markCustomMCPAuthorization(ctx, connection.ID, access.sealed, &scope.Scope))
 	}
 	return result, err
 }
 
-func (s *Service) callCustomMCP(ctx context.Context, access customMCPAccess, name string, arguments map[string]any) (json.RawMessage, error) {
+func (s *Service) callCustomMCP(ctx context.Context, access customMCPAccess, name string, arguments map[string]any, tool *custommcp.Tool) (custommcp.CallResult, error) {
 	var token []byte
 	if len(access.sealed) != 0 {
 		if s.customMCP.box == nil {
-			return nil, errors.Join(custommcp.ErrNotDispatched, ErrUnavailable)
+			return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, ErrUnavailable)
 		}
 		var err error
 		token, err = s.customMCP.box.Open(access.sealed)
 		if err != nil {
-			return nil, errors.Join(custommcp.ErrNotDispatched, err)
+			return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, err)
 		}
 	}
-	return s.customMCP.client.Call(ctx, access.endpoint, string(token), name, arguments)
+	if tool != nil {
+		return s.customMCP.client.CallWithUI(ctx, access.endpoint, string(token), *tool, arguments)
+	}
+	result, err := s.customMCP.client.Call(ctx, access.endpoint, string(token), name, arguments)
+	return custommcp.CallResult{Result: result}, err
 }

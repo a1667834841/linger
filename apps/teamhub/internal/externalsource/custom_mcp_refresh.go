@@ -21,15 +21,24 @@ type customMCPQueryer interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
+// readCustomMCPAccess reads the credentials an authorized call runs under. An
+// Agent call is pinned to its grant; an App call is pinned to the human owner
+// who confirmed it, since an App action carries no Agent grant of its own.
 func readCustomMCPAccess(ctx context.Context, db customMCPQueryer, connection AgentToolConnection) (customMCPAccess, error) {
-	var access customMCPAccess
-	err := db.QueryRow(ctx, `SELECT m.endpoint, m.encrypted_token, m.auth_method='oauth', m.oauth_rejected,
+	const columns = `SELECT m.endpoint, m.encrypted_token, m.auth_method='oauth', m.oauth_rejected,
 		COALESCE(m.oauth_expires_at <= now(),false), COALESCE(m.oauth_expires_at <= now()+interval '5 minutes',false),
 		m.oauth_refreshable, m.oauth_credentials, COALESCE(m.oauth_scope,'')
-		FROM custom_mcp_connections m JOIN external_connections c ON c.id=m.connection_id
+		FROM custom_mcp_connections m JOIN external_connections c ON c.id=m.connection_id`
+	query := columns + `
 		JOIN external_connection_agent_grants g ON g.connection_id=c.id AND g.tenant_id=m.tenant_id AND g.represented_human_actor_id=m.owner_actor_id
-		WHERE c.id=$1 AND c.revision=$2 AND c.status='active' AND g.agent_actor_id=$3 AND g.revision=$4 AND g.status='active'`,
-		connection.ID, connection.Revision, connection.AgentActorID, connection.GrantRevision).
+		WHERE c.id=$1 AND c.revision=$2 AND c.status='active' AND g.agent_actor_id=$3 AND g.revision=$4 AND g.status='active'`
+	arguments := []any{connection.ID, connection.Revision, connection.AgentActorID, connection.GrantRevision}
+	if connection.OwnerActorID != "" {
+		query = columns + ` WHERE c.id=$1 AND c.revision=$2 AND c.status='active' AND m.owner_actor_id=$3`
+		arguments = []any{connection.ID, connection.Revision, connection.OwnerActorID}
+	}
+	var access customMCPAccess
+	err := db.QueryRow(ctx, query, arguments...).
 		Scan(&access.endpoint, &access.sealed, &access.oauth, &access.rejected, &access.expired, &access.refreshDue,
 			&access.refreshable, &access.credentials, &access.scope)
 	if errors.Is(err, pgx.ErrNoRows) {

@@ -19,15 +19,38 @@ Approval rechecks the grant and the catalog revision before dispatch.
 
 Custom MCP discovery retains `_meta.ui` (and the legacy `ui/resourceUri`)
 and advertises `io.modelcontextprotocol/ui` with `text/html;profile=mcp-app`.
-Agent discovery and confirmation reject tools whose visibility excludes `model`.
-The `custommcp.Client.CallWithUI` transport entrypoint accepts an approved
-catalog Tool and reads its declared resource once after a successful call,
-before closing that same authenticated session. It accepts text or base64 HTML,
-checks the URI and MIME type, and caps decoded HTML at 2 MiB. UI errors stay
-separate from the tool outcome and must never trigger a tool retry. The ordinary
-`Call` path remains text-only; confirmation-to-message snapshot persistence and
-Web rendering are not wired yet. The minimal renderer must use a restrictive
-CSP without granting external domains or resource-requested permissions.
+Agent discovery and confirmation reject tools whose visibility excludes `model`,
+while an absent `visibility` means both audiences, an explicit empty list grants
+nothing, and an App-only tool stays callable from its published message.
+`custommcp.Client.CallWithUI` accepts an approved catalog Tool, calls it, then
+reads the declared resource once in the same authenticated MCP session under a
+5-second budget. The resource must be one `text/html;profile=mcp-app` text item
+with the declared URI, no blob, at most 2 MiB decoded, and free of the access
+token. Any resource failure only drops the view: it logs
+`custommcp.app_resource_skipped` with a reason code and never retries the tool,
+re-runs OAuth, or changes the tool outcome. The ordinary `Call` path stays
+text-only.
+
+A successful confirmation writes one `mcp_app` message inside the decision's own
+transaction, so a retry announces nothing twice. The message author is the
+requesting Agent, `card_context_message_id` is the confirmation card, and the
+segment's `operator_actor_id` is the decision's decider. The message suppresses
+mention signals, which keeps the App view from waking an Agent; Agent callbacks
+and CLI output see the stub text through `messagecreation.AgentVisibleSegments`.
+
+`POST /v0/rooms/{roomId}/messages/{messageId}/mcp-app/tool-calls` accepts only a
+tool name and arguments. `GetMcpAppMessage` resolves the viewer through
+`collaboration_membership_room_id`, so a Thread message accepts its Parent Room
+membership while the message and its card context must still belong to the same
+Room and tenant. The card context must be a `succeeded` `connector_write`
+decision, the viewer must be that decision's decider, and the viewer must still
+own the connection. The tool must exist in the connection's current catalog and
+allow `app`. Arguments and the `CallToolResult` are validated against the
+contract, no resource is read again, and `isError` stays a normal 200 result.
+Transport and protocol failures map to fixed `MCP_APP_*` codes without echoing
+upstream text. The Web host frames the view with `sandbox="allow-scripts"` and a
+restrictive CSP, checks `event.source`, and turns `ui/message` into a composer
+draft instead of a sent message.
 
 ## Common Commands
 

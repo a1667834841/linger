@@ -66,6 +66,11 @@ import {
 } from "./message-body-blocks";
 import { chatMessages } from "./chat.messages";
 import { MessageCard } from "./message-card";
+import {
+  McpAppCard,
+  type McpAppDraftInput,
+  type McpAppToolCall,
+} from "./mcp-app-card";
 import { MessageHtmlFragment } from "./message-html-fragment";
 import { MessageMeetingNotes } from "./message-meeting-notes";
 import { MessageMarkdown } from "./message-markdown";
@@ -140,6 +145,8 @@ interface MessageRowProps {
     options?: { focusComposer?: boolean },
   ) => void;
   onMentionAuthor?: (actor: TeamHubActorRef) => void;
+  onMcpAppDraft?: (draft: McpAppDraftInput) => boolean;
+  onMcpAppToolCall?: McpAppToolCall;
   onForwardMessage?: (message: TeamHubMessage) => void;
   onReply?: (message: TeamHubMessage) => void;
   onToggleReaction?: (
@@ -239,6 +246,8 @@ function ConversationMessageRow({
   onOpenUrl,
   onOpenThread,
   onMentionAuthor,
+  onMcpAppDraft,
+  onMcpAppToolCall,
   onForwardMessage,
   onReply,
   onToggleReaction,
@@ -319,9 +328,12 @@ function ConversationMessageRow({
     ),
   );
   const hasHtmlFragment = bodyBlocks.some(
-    (block) => block.kind === "html_fragment" || block.kind === "meeting_notes",
+    (block) =>
+      block.kind === "html_fragment" ||
+      block.kind === "mcp_app" ||
+      block.kind === "meeting_notes",
   );
-  // Cards and inline HTML take the full lane on narrow screens.
+  // Cards and inline HTML or App views take the full lane on narrow screens.
   const wideCard = Boolean(card || message.card_title || hasHtmlFragment);
   const reactionBar = messageSupportsReactions(message) ? (
     <MessageReactionBar
@@ -463,6 +475,18 @@ function ConversationMessageRow({
           html={block.segment.html}
           key={`html-fragment:${block.segment.content}:${block.segment.html.length}:${block.segment.html.slice(0, 32)}`}
           title={block.segment.content}
+        />
+      );
+    }
+    if (block.kind === "mcp_app") {
+      return (
+        <McpAppCard
+          currentActorId={currentActorId}
+          key={`mcp-app:${block.segment.resource_uri}:${block.segment.html.length}:${block.segment.html.slice(0, 32)}`}
+          message={message}
+          onCallTool={onMcpAppToolCall}
+          onDraft={onMcpAppDraft}
+          segment={block.segment}
         />
       );
     }

@@ -71,9 +71,7 @@ func (a *App) registerDecisionExecutors() {
 			if err := json.Unmarshal(decision.Request, &request); err != nil {
 				return typedcard.DecisionResult{}, err
 			}
-			status, outcome, data := a.agentConnectedApps.ExecuteConfirmed(ctx, decision.ID, decision.TenantID,
-				decision.RequestedByActorID, request.ConnectionID, request.Action)
-			return typedcard.DecisionResult{Status: status, Outcome: outcome, Data: data}, nil
+			return a.agentConnectedApps.ExecuteConfirmedDecision(ctx, decision, request), nil
 		},
 	})
 	// Every Agent change is idempotent per decision, so a retry runs it again.

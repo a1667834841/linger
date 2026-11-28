@@ -2,6 +2,7 @@ package agentconnectedapps
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -42,6 +43,10 @@ type connectionAuthority interface {
 	ListGrantedAgentToolConnectionsInTx(context.Context, pgx.Tx, string, string, string, string) ([]externalsource.AgentToolConnection, error)
 	LockGrantedAgentToolConnectionInTx(context.Context, pgx.Tx, string, string, string) (externalsource.AgentToolConnection, error)
 	SetAutoRemindersTx(context.Context, pgx.Tx, string, string, bool) error
+	// LoadMcpAppCall and InvokeMcpAppCall serve an App action, which the
+	// connection's human owner drives instead of an Agent grant.
+	LoadMcpAppCall(context.Context, string, string) (externalsource.McpAppCall, error)
+	InvokeMcpAppCall(context.Context, string, externalsource.McpAppCall, string, map[string]any) (json.RawMessage, error)
 }
 
 type ToolProvider interface {

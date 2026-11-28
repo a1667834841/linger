@@ -2,14 +2,13 @@ package custommcp
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"mime"
 	"net/url"
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
 const appMIMEType = "text/html;profile=mcp-app"
@@ -30,6 +29,16 @@ type ToolUI struct {
 // ModelVisible reports whether the tool may be discovered or invoked by an Agent.
 func (tool Tool) ModelVisible() bool {
 	return tool.Meta == nil || tool.Meta.UI == nil || tool.Meta.UI.Visibility == nil || slices.Contains(tool.Meta.UI.Visibility, "model")
+}
+
+// AppVisible reports whether an interactive App may offer the tool. A tool that
+// declares no UI is not an App capability; a tool that declares visibility must
+// name "app".
+func (tool Tool) AppVisible() bool {
+	if tool.resourceURI() == "" {
+		return false
+	}
+	return tool.Meta.UI == nil || tool.Meta.UI.Visibility == nil || slices.Contains(tool.Meta.UI.Visibility, "app")
 }
 
 func (tool Tool) resourceURI() string {
@@ -66,11 +75,12 @@ func (tool Tool) validUI(token string) bool {
 	return true
 }
 
-// CallResult separates the tool outcome from optional UI retrieval failure.
+// CallResult is a tool outcome with the optional App resource read from the
+// same session. UI is nil when the tool declares none or its resource could not
+// be used, which never changes the tool outcome.
 type CallResult struct {
-	Result  json.RawMessage
-	UI      *UIResource
-	UIError error
+	Result json.RawMessage
+	UI     *UIResource
 }
 
 // UIResource is an untrusted HTML snapshot, never executable outside a sandbox.
@@ -87,7 +97,45 @@ func responseLimit(method string) int {
 	return maxResponse
 }
 
+// appResourceSkipped explains why a declared App resource was discarded. Only
+// the stable reason reaches a log: the HTML, credentials and third-party text
+// stay out of it.
+type appResourceSkipped struct{ reason string }
+
+func (skip *appResourceSkipped) Error() string { return "mcp app resource skipped: " + skip.reason }
+
+func skipAppResource(reason string) error { return &appResourceSkipped{reason: reason} }
+
+// skipReason names a discarded resource for the log.
+func skipReason(err error) string {
+	var skip *appResourceSkipped
+	if errors.As(err, &skip) {
+		return skip.reason
+	}
+	return "unavailable"
+}
+
+// readUI reads the single HTML resource a tool declared. Every failure returns
+// a reason only: a resource error must never expose credentials, and it must
+// never make the caller retry a tool that already ran.
 func (s *session) readUI(ctx context.Context, uri string) (*UIResource, error) {
+	var reply json.RawMessage
+	if err := s.post(ctx, 3, "resources/read", map[string]string{"uri": uri}, &reply); err != nil {
+		// The read has its own deadline, so an elapsed context names the timeout
+		// even though the transport reports one unavailable-server error.
+		if ctx.Err() != nil {
+			return nil, skipAppResource("timeout")
+		}
+		if errors.Is(err, ErrUnauthorized) {
+			return nil, skipAppResource("unauthorized")
+		}
+		return nil, skipAppResource("unavailable")
+	}
+	// The token is checked in the raw reply, so metadata that decoding drops
+	// cannot carry it into a stored snapshot.
+	if replyContainsToken(reply, s.token) {
+		return nil, skipAppResource("token_leak")
+	}
 	var result struct {
 		Contents []struct {
 			URI      string  `json:"uri"`
@@ -96,33 +144,34 @@ func (s *session) readUI(ctx context.Context, uri string) (*UIResource, error) {
 			Blob     *string `json:"blob"`
 		} `json:"contents"`
 	}
-	if err := s.post(ctx, 3, "resources/read", map[string]string{"uri": uri}, &result); err != nil {
-		// Resource errors must never expose credentials or trigger OAuth tool retries.
-		return nil, ErrUnavailable
+	if err := json.Unmarshal(reply, &result); err != nil {
+		return nil, skipAppResource("invalid_reply")
 	}
 	if len(result.Contents) != 1 {
-		return nil, ErrUnavailable
+		return nil, skipAppResource("content_count")
 	}
 	content := result.Contents[0]
 	mediaType, params, err := mime.ParseMediaType(content.MIMEType)
-	if err != nil || mediaType != "text/html" || params["profile"] != "mcp-app" || content.URI != uri || (content.Text == nil) == (content.Blob == nil) {
-		return nil, ErrUnavailable
+	if err != nil || mediaType != "text/html" || params["profile"] != "mcp-app" {
+		return nil, skipAppResource("mime_mismatch")
 	}
-	var html string
-	if content.Text != nil {
-		html = *content.Text
-	} else {
-		if len(*content.Blob) > base64.StdEncoding.EncodedLen(maxAppHTML) {
-			return nil, ErrUnavailable
-		}
-		decoded, err := base64.StdEncoding.DecodeString(*content.Blob)
-		if err != nil {
-			return nil, ErrUnavailable
-		}
-		html = string(decoded)
+	if content.URI != uri {
+		return nil, skipAppResource("uri_mismatch")
 	}
-	if len(html) > maxAppHTML || strings.TrimSpace(html) == "" || !utf8.ValidString(html) || containsToken(html, s.token) {
-		return nil, ErrUnavailable
+	if content.Text == nil || content.Blob != nil {
+		// Only inline HTML text is understood; a blob would need decoding the
+		// snapshot builder cannot verify.
+		return nil, skipAppResource("unsupported_encoding")
+	}
+	html := *content.Text
+	if len(html) > maxAppHTML {
+		return nil, skipAppResource("too_large")
+	}
+	if strings.TrimSpace(html) == "" {
+		return nil, skipAppResource("empty")
+	}
+	if containsToken(html, s.token) {
+		return nil, skipAppResource("token_leak")
 	}
 	return &UIResource{URI: uri, HTML: html}, nil
 }

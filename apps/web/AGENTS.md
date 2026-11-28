@@ -326,6 +326,15 @@ build:assets` to check the initial JS budget.
   label, unless a picker is open or an input method is composing; unsent text
   is never replaced. Stepping past the newest message empties the composer;
   editing a recalled message makes it the draft.
+- A confirmed custom-MCP tool can publish an `mcp_app` message. Its view renders in
+  `mcp-app-frame.tsx` as one `sandbox="allow-scripts"` srcdoc iframe: it keeps
+  the HTML fragment's near-viewport mount, scroll anchoring, and size messages
+  but not its HTML rewriting, because `mcp-app-bridge.ts` owns the fixed CSP,
+  the handshake, and the JSON-RPC source checks. Only the viewer named by the
+  segment's `operator_actor_id` may call `tools/call` or `ui/message`; a draft
+  append goes through `MessageComposerHandle.insertMcpAppMessage`, which reads
+  the live draft so consecutive App messages both land, keeps existing text and
+  attachments, and never sends.
 - Room avatar stacks give each tile an opaque surface behind the member's
   portrait or initials so overlapping members never show through one another.
 - Compose conditional class names with `cn` from `src/lib/cn.ts`.

@@ -11,6 +11,38 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const claimDecisionForExecution = `-- name: ClaimDecisionForExecution :one
+SELECT kind, tenant_id, room_id, message_id, requested_by_actor_id, decider_actor_id, request, status
+FROM decisions WHERE id=$1 FOR UPDATE
+`
+
+type ClaimDecisionForExecutionRow struct {
+	Kind               string `json:"kind"`
+	TenantID           string `json:"tenant_id"`
+	RoomID             string `json:"room_id"`
+	MessageID          string `json:"message_id"`
+	RequestedByActorID string `json:"requested_by_actor_id"`
+	DeciderActorID     string `json:"decider_actor_id"`
+	Request            []byte `json:"request"`
+	Status             string `json:"status"`
+}
+
+func (q *Queries) ClaimDecisionForExecution(ctx context.Context, id string) (ClaimDecisionForExecutionRow, error) {
+	row := q.db.QueryRow(ctx, claimDecisionForExecution, id)
+	var i ClaimDecisionForExecutionRow
+	err := row.Scan(
+		&i.Kind,
+		&i.TenantID,
+		&i.RoomID,
+		&i.MessageID,
+		&i.RequestedByActorID,
+		&i.DeciderActorID,
+		&i.Request,
+		&i.Status,
+	)
+	return i, err
+}
+
 const finishSettledConnectionAuthDecision = `-- name: FinishSettledConnectionAuthDecision :exec
 UPDATE decisions
 SET status=$1::text,
@@ -142,6 +174,99 @@ func (q *Queries) GetHumanRoomMemberActor(ctx context.Context, arg GetHumanRoomM
 		&i.AccountID,
 		&i.Handle,
 		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const getMcpAppCardDecision = `-- name: GetMcpAppCardDecision :one
+SELECT id, requested_by_actor_id, decider_actor_id, request
+FROM decisions
+WHERE message_id=$1 AND tenant_id=$2 AND room_id=$3
+  AND kind='connector_write' AND status='succeeded'
+`
+
+type GetMcpAppCardDecisionParams struct {
+	MessageID string `json:"message_id"`
+	TenantID  string `json:"tenant_id"`
+	RoomID    string `json:"room_id"`
+}
+
+type GetMcpAppCardDecisionRow struct {
+	ID                 string `json:"id"`
+	RequestedByActorID string `json:"requested_by_actor_id"`
+	DeciderActorID     string `json:"decider_actor_id"`
+	Request            []byte `json:"request"`
+}
+
+// An App tool call is authorized only by the succeeded write decision whose
+// card the snapshot confirms, in the same Room and tenant.
+func (q *Queries) GetMcpAppCardDecision(ctx context.Context, arg GetMcpAppCardDecisionParams) (GetMcpAppCardDecisionRow, error) {
+	row := q.db.QueryRow(ctx, getMcpAppCardDecision, arg.MessageID, arg.TenantID, arg.RoomID)
+	var i GetMcpAppCardDecisionRow
+	err := row.Scan(
+		&i.ID,
+		&i.RequestedByActorID,
+		&i.DeciderActorID,
+		&i.Request,
+	)
+	return i, err
+}
+
+const getMcpAppMessage = `-- name: GetMcpAppMessage :one
+SELECT message.id AS message_id, message.tenant_id, message.room_id,
+       message.author_actor_id, message.card_context_message_id,
+       caller.id AS actor_id
+FROM messages message
+JOIN actors caller
+  ON caller.tenant_id=message.tenant_id
+ AND caller.account_id=$1::text
+ AND caller.kind='human'
+JOIN room_members membership
+  ON membership.tenant_id=message.tenant_id
+ AND membership.room_id=collaboration_membership_room_id(message.room_id)
+ AND membership.actor_id=caller.id
+JOIN rooms room
+  ON room.id=membership.room_id
+ AND room.tenant_id=membership.tenant_id
+ AND room.deletion_started_at IS NULL
+WHERE message.id=$2::text
+  AND message.room_id=$3::text
+  AND EXISTS (
+    SELECT 1 FROM jsonb_array_elements(message.segments) segment
+    WHERE segment->>'type' = 'mcp_app'
+  )
+`
+
+type GetMcpAppMessageParams struct {
+	AccountID string `json:"account_id"`
+	ID        string `json:"id"`
+	RoomID    string `json:"room_id"`
+}
+
+type GetMcpAppMessageRow struct {
+	MessageID            string      `json:"message_id"`
+	TenantID             string      `json:"tenant_id"`
+	RoomID               string      `json:"room_id"`
+	AuthorActorID        string      `json:"author_actor_id"`
+	CardContextMessageID pgtype.Text `json:"card_context_message_id"`
+	ActorID              string      `json:"actor_id"`
+}
+
+// An App action starts from the snapshot message itself, so it must be in the
+// caller's Room and carry an mcp_app segment. A Thread names the Message's own
+// Room but holds membership in its parent, so membership resolves through
+// collaboration_membership_room_id; card_context_message_id is the confirmation
+// card the snapshot was published against.
+func (q *Queries) GetMcpAppMessage(ctx context.Context, arg GetMcpAppMessageParams) (GetMcpAppMessageRow, error) {
+	row := q.db.QueryRow(ctx, getMcpAppMessage, arg.AccountID, arg.ID, arg.RoomID)
+	var i GetMcpAppMessageRow
+	err := row.Scan(
+		&i.MessageID,
+		&i.TenantID,
+		&i.RoomID,
+		&i.AuthorActorID,
+		&i.CardContextMessageID,
+		&i.ActorID,
 	)
 	return i, err
 }

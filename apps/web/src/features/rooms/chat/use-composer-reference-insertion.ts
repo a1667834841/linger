@@ -1,4 +1,5 @@
 import type { TeamHubActorRef } from "@/features/teamhub/teamhub-types";
+import type { McpAppDraftInput } from "./mcp-app-draft";
 import { translate } from "@/i18n/language";
 import { composerMessages } from "./composer.messages";
 import type { MessageComposerProps } from "./message-composer";
@@ -65,6 +66,29 @@ export function useComposerReferenceInsertion({
     updateBody(next.body);
     closePicker();
     setMentionSelection(0);
+  }
+
+  /**
+   * Appends an App's text under the source Agent's mention. Everything already
+   * in the draft, including its document and skill references, stays as it is.
+   */
+  function appendMcpAppMessage({ agent, text }: McpAppDraftInput) {
+    const trimmed = text.trim();
+    if (!trimmed) return false;
+    const token = formatMentionToken(agent);
+    // Read the draft through its ref: two App messages can arrive before React
+    // renders, and the second must build on the first instead of replacing it.
+    const current = bodyRef.current;
+    const separator = !current || /\s$/.test(current) ? "" : "\n";
+    const nextBody = `${current}${separator}${trimmed} ${token}`;
+    pendingCaretRef.current = nextBody.length;
+    if (!selectedMentionsRef.current.some((item) => item.id === agent.id)) {
+      selectedMentionsRef.current = [...selectedMentionsRef.current, agent];
+    }
+    updateBody(nextBody);
+    applyMentionQuery(null);
+    setSkillQuery(null);
+    return true;
   }
 
   function insertAtPickerItem(item: AtPickerItem) {
@@ -192,6 +216,7 @@ export function useComposerReferenceInsertion({
   }
 
   return {
+    appendMcpAppMessage,
     insertAtPickerItem,
     insertMentionAtCursor,
     insertSkill,

@@ -167,10 +167,10 @@ type DecisionExecutor struct {
 
 // ClaimedDecision is an approved decision its executor runs.
 type ClaimedDecision struct {
-	ID, Kind, TenantID, RoomID string
-	RequestedByActorID         string
-	DeciderActorID             string
-	Request                    json.RawMessage
+	ID, Kind, TenantID, RoomID, MessageID string
+	RequestedByActorID                    string
+	DeciderActorID                        string
+	Request                               json.RawMessage
 }
 
 // DecisionResult is how a run ended.
@@ -638,9 +638,9 @@ func (s *Service) claimDecision(ctx context.Context, decisionID string) (Claimed
 	defer tx.Rollback(ctx)
 	claim := ClaimedDecision{ID: decisionID}
 	var status string
-	err = tx.QueryRow(ctx, `SELECT kind, tenant_id, room_id, requested_by_actor_id, decider_actor_id, request, status
- FROM decisions WHERE id=$1 FOR UPDATE`, decisionID).Scan(
-		&claim.Kind, &claim.TenantID, &claim.RoomID, &claim.RequestedByActorID, &claim.DeciderActorID, &claim.Request, &status)
+	row, err := store.New(tx).ClaimDecisionForExecution(ctx, decisionID)
+	claim.Kind, claim.TenantID, claim.RoomID, claim.MessageID = row.Kind, row.TenantID, row.RoomID, row.MessageID
+	claim.RequestedByActorID, claim.DeciderActorID, claim.Request, status = row.RequestedByActorID, row.DeciderActorID, row.Request, row.Status
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ClaimedDecision{}, false, ErrNotFound
 	}

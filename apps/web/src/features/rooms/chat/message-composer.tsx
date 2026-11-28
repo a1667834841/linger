@@ -48,6 +48,7 @@ import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { ModalDialog } from "@/components/ui/modal-dialog";
 import { markdownPlainText } from "@/features/teamhub/markdown-plain-text";
+import type { McpAppDraftInput } from "./mcp-app-draft";
 import {
   findTeamHubMessageTokenMatches,
   teamHubMentionTokenAliases,
@@ -161,6 +162,11 @@ export interface MessageComposerHandle {
   canAcceptFiles: () => boolean;
   clearCommittedBody: (body: string) => void;
   insertMention: (actor: TeamHubActorRef) => void;
+  /**
+   * Appends an App's text and its source Agent's mention in one update, so an
+   * existing draft and its staged attachments survive.
+   */
+  insertMcpAppMessage: (draft: McpAppDraftInput) => boolean;
   focus: (options?: FocusOptions) => void;
 }
 

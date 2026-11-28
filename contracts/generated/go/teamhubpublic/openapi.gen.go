@@ -7843,6 +7843,23 @@ type McpAppSegment struct {
 	Type       string                  `json:"type"`
 }
 
+// McpAppToolCallRequest defines model for McpAppToolCallRequest.
+type McpAppToolCallRequest struct {
+	// Arguments Tool arguments only. The connection, its credentials, and the caller never come from the request.
+	Arguments map[string]interface{} `json:"arguments"`
+
+	// Name The tool name exactly as the current catalog exposes it.
+	Name string `json:"name"`
+}
+
+// McpAppToolCallResult The tool's CallToolResult, unchanged. A tool-reported isError is an ordinary answer, not an HTTP error.
+type McpAppToolCallResult struct {
+	Content              *[]map[string]interface{} `json:"content,omitempty"`
+	IsError              *bool                     `json:"isError,omitempty"`
+	StructuredContent    *map[string]interface{}   `json:"structuredContent,omitempty"`
+	AdditionalProperties map[string]interface{}    `json:"-"`
+}
+
 // MeetingFiles defines model for MeetingFiles.
 type MeetingFiles struct {
 	CaptureId           string    `json:"capture_id"`
@@ -11382,6 +11399,9 @@ type CreateMessageJSONRequestBody = MessageCreateRequest
 // ForwardRoomMessageJSONRequestBody defines body for ForwardRoomMessage for application/json ContentType.
 type ForwardRoomMessageJSONRequestBody = MessageForwardRequest
 
+// CallMcpAppToolJSONRequestBody defines body for CallMcpAppTool for application/json ContentType.
+type CallMcpAppToolJSONRequestBody = McpAppToolCallRequest
+
 // SetRoomParticipationJSONRequestBody defines body for SetRoomParticipation for application/json ContentType.
 type SetRoomParticipationJSONRequestBody = RoomParticipationRequest
 
@@ -11543,6 +11563,104 @@ type TransitionWorkItemJSONRequestBody = WorkItemTransitionRequest
 
 // UnarchiveWorkItemJSONRequestBody defines body for UnarchiveWorkItem for application/json ContentType.
 type UnarchiveWorkItemJSONRequestBody = WorkItemVersionRequest
+
+// Getter for additional properties for McpAppToolCallResult. Returns the specified
+// element and whether it was found
+func (a McpAppToolCallResult) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for McpAppToolCallResult
+func (a *McpAppToolCallResult) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for McpAppToolCallResult to handle AdditionalProperties
+func (a *McpAppToolCallResult) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["content"]; found {
+		err = json.Unmarshal(raw, &a.Content)
+		if err != nil {
+			return fmt.Errorf("error reading 'content': %w", err)
+		}
+		delete(object, "content")
+	}
+
+	if raw, found := object["isError"]; found {
+		err = json.Unmarshal(raw, &a.IsError)
+		if err != nil {
+			return fmt.Errorf("error reading 'isError': %w", err)
+		}
+		delete(object, "isError")
+	}
+
+	if raw, found := object["structuredContent"]; found {
+		err = json.Unmarshal(raw, &a.StructuredContent)
+		if err != nil {
+			return fmt.Errorf("error reading 'structuredContent': %w", err)
+		}
+		delete(object, "structuredContent")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for McpAppToolCallResult to handle AdditionalProperties
+func (a McpAppToolCallResult) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.Content != nil {
+		object["content"], err = json.Marshal(a.Content)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'content': %w", err)
+		}
+	}
+
+	if a.IsError != nil {
+		object["isError"], err = json.Marshal(a.IsError)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'isError': %w", err)
+		}
+	}
+
+	if a.StructuredContent != nil {
+		object["structuredContent"], err = json.Marshal(a.StructuredContent)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'structuredContent': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
 
 // AsAgentRuntimeWorkingStatusChangedEvent returns the union data inside the AgentRuntimePersistedPresentationEvent as a AgentRuntimeWorkingStatusChangedEvent
 func (t AgentRuntimePersistedPresentationEvent) AsAgentRuntimeWorkingStatusChangedEvent() (AgentRuntimeWorkingStatusChangedEvent, error) {

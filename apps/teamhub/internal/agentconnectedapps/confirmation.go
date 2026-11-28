@@ -12,6 +12,7 @@ import (
 
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/composio"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/externalsource"
+	"github.com/simplexai-labs/linger/apps/teamhub/internal/messagecreation"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/typedcard"
 )
 
@@ -80,6 +81,10 @@ func (s *Service) prepareConfirmation(ctx context.Context, connection externalso
 // have changed while the card waited. It reports "succeeded", "failed" (the
 // call did not take effect), or "unknown", with a short outcome.
 func (s *Service) ExecuteConfirmed(ctx context.Context, decisionID, tenantID, agentActorID, connectionID string, stored json.RawMessage) (status, outcome string, data any) {
+	return s.executeConfirmed(ctx, decisionID, tenantID, agentActorID, connectionID, stored, nil)
+}
+
+func (s *Service) executeConfirmed(ctx context.Context, decisionID, tenantID, agentActorID, connectionID string, stored json.RawMessage, snapshot *messagecreation.McpAppSnapshot) (status, outcome string, data any) {
 	var action confirmationAction
 	decoder := json.NewDecoder(bytes.NewReader(stored))
 	decoder.UseNumber()
@@ -97,7 +102,7 @@ func (s *Service) ExecuteConfirmed(ctx context.Context, decisionID, tenantID, ag
 		s.logCall(ctx, "confirmation", connection, action.ToolSlug, action.ToolVersion, status, "decision_id", decisionID)
 	}()
 	if connection.AppKey == externalsource.CustomMCPAppKey {
-		return s.invokeConfirmedCustomMCP(ctx, connection, action)
+		return s.invokeConfirmedCustomMCP(ctx, connection, action, snapshot)
 	}
 	if err := s.checkConnectionActive(ctx, connection); err != nil {
 		return "failed", "The connected account is not active.", nil

@@ -264,6 +264,7 @@
     "addReaction": "添加表情回应",
     "copyMessage": "复制消息",
     "moreMessageActions": "更多消息操作",
+    "mcpAppUnavailable": "此交互结果无法在此运行",
     "sending": "发送中…",
     "deliveryUnknown": "发送状态未知",
     "notSent": "未发送",

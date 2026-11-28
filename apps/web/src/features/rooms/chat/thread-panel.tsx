@@ -42,6 +42,8 @@ import {
   withDirectRoomWireBody,
 } from "./direct-room-message";
 import { chatMessages } from "./chat.messages";
+import type { McpAppDraftInput } from "./mcp-app-card";
+import { callMcpAppTool } from "./mcp-app-tools";
 import { isTimelineMessage } from "./message-grouping";
 import {
   MessageRow,
@@ -201,6 +203,18 @@ function ThreadPanelContent({
     composerRef.current?.focus();
   }, [composerFocusRequested, threadRoomId]);
 
+  // An App inside a Thread fills this composer, under the source Agent's
+  // mention, so the draft lands where the reader is looking.
+  function insertMcpAppDraft(draft: McpAppDraftInput) {
+    if (
+      !threadRoomId ||
+      !mentionOptions.some((actor) => actor.id === draft.agent.id)
+    ) {
+      return false;
+    }
+    return composerRef.current?.insertMcpAppMessage(draft) ?? false;
+  }
+
   const replies = useMemo(() => messages.filter(isTimelineMessage), [messages]);
   const present = useMemo(
     () => createDirectRoomMessagePresenter(directPeer),
@@ -299,6 +313,15 @@ function ThreadPanelContent({
           isAuthorMember={rowContext.memberIds.has(message.author.id)}
           message={message}
           onCardDecision={decideCard}
+          onMcpAppDraft={
+            participating && threadRoomId ? insertMcpAppDraft : undefined
+          }
+          onMcpAppToolCall={
+            participating
+              ? (message, name, toolArguments, signal) =>
+                  callMcpAppTool(client, message, name, toolArguments, signal)
+              : undefined
+          }
           onMentionAuthor={
             participating
               ? (actor) => composerRef.current?.insertMention(actor)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/custommcp"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/externalsource"
+	"github.com/simplexai-labs/linger/apps/teamhub/internal/messagecreation"
 )
 
 // The revision is part of the slug so edited endpoints and credentials cannot
@@ -123,13 +124,23 @@ func (s *Service) prepareCustomMCP(ctx context.Context, connection externalsourc
 	return result, err
 }
 
-func (s *Service) invokeConfirmedCustomMCP(ctx context.Context, connection externalsource.AgentToolConnection, action confirmationAction) (string, string, any) {
+func (s *Service) invokeConfirmedCustomMCP(ctx context.Context, connection externalsource.AgentToolConnection, action confirmationAction, snapshot *messagecreation.McpAppSnapshot) (string, string, any) {
 	tool, err := s.findCustomMCPTool(ctx, connection, action)
 	if err != nil {
 		return "failed", "The custom connector or tool changed before confirmation.", nil
 	}
 	authority := s.connections.(customMCPAuthority)
-	result, err := authority.InvokeCustomMCP(ctx, connection, tool.Name, action.Arguments)
+	var result json.RawMessage
+	var resource *custommcp.UIResource
+	if withUI, ok := s.connections.(interface {
+		InvokeCustomMCPWithUI(context.Context, externalsource.AgentToolConnection, custommcp.Tool, map[string]any) (custommcp.CallResult, error)
+	}); ok && snapshot != nil {
+		var output custommcp.CallResult
+		output, err = withUI.InvokeCustomMCPWithUI(ctx, connection, tool, action.Arguments)
+		result, resource = output.Result, output.UI
+	} else {
+		result, err = authority.InvokeCustomMCP(ctx, connection, tool.Name, action.Arguments)
+	}
 	if errors.Is(err, externalsource.ErrNotActive) {
 		return "failed", "The custom connector is no longer active.", nil
 	}
@@ -149,6 +160,16 @@ func (s *Service) invokeConfirmedCustomMCP(ctx context.Context, connection exter
 	}
 	if response.IsError {
 		return "failed", "The custom MCP tool reported an error.", result
+	}
+	if resource != nil && snapshot != nil {
+		input := action.Arguments
+		if input == nil {
+			input = map[string]any{}
+		}
+		snapshot.ToolInput, _ = json.Marshal(input)
+		snapshot.ToolResult = result
+		snapshot.HTML, snapshot.ResourceURI = resource.HTML, resource.URI
+		snapshot.Stub = "Interactive result: " + tool.Name
 	}
 	return "succeeded", "", result
 }

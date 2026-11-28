@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
@@ -23,9 +24,13 @@ import (
 const (
 	requestTimeout = 15 * time.Second
 	toolTimeout    = 55 * time.Second
-	maxResponse    = 1 << 20
-	maxTools       = 200
-	protocol       = "2025-11-25"
+	// appResourceTimeout bounds reading a declared App resource. It stays
+	// shorter than requestTimeout so a slow resource delays the tool outcome
+	// less; a resource failure only drops the UI.
+	appResourceTimeout = 5 * time.Second
+	maxResponse        = 1 << 20
+	maxTools           = 200
+	protocol           = "2025-11-25"
 )
 
 var (
@@ -94,11 +99,12 @@ type Tool struct {
 type Client struct {
 	http   *http.Client
 	policy NetworkPolicy
+	logger *slog.Logger
 }
 
 // NewClient validates the actual dial destination and does not follow redirects.
 func NewClient(policy NetworkPolicy) *Client {
-	return &Client{policy: policy, http: &http.Client{
+	return &Client{policy: policy, logger: slog.Default(), http: &http.Client{
 		Transport: &http.Transport{
 			DialContext:            policy.dialContext,
 			ForceAttemptHTTP2:      true,
@@ -109,6 +115,13 @@ func NewClient(policy NetworkPolicy) *Client {
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
+}
+
+// SetLogger routes skipped-resource reasons to the service logger.
+func (c *Client) SetLogger(logger *slog.Logger) {
+	if logger != nil {
+		c.logger = logger
+	}
 }
 
 func (policy NetworkPolicy) dialContext(ctx context.Context, network, address string) (net.Conn, error) {
@@ -189,7 +202,7 @@ func (c *Client) Call(ctx context.Context, endpoint, token, name string, argumen
 }
 
 // CallWithUI invokes an approved tool and reads its declared UI in the same session.
-// UIError never changes the tool outcome and must not cause a tool retry.
+// A failed resource read only drops the UI and must not cause a tool retry.
 func (c *Client) CallWithUI(ctx context.Context, endpoint, token string, tool Tool, arguments map[string]any) (CallResult, error) {
 	if !tool.validUI(token) {
 		return CallResult{}, errors.Join(ErrNotDispatched, ErrInvalid)
@@ -232,9 +245,20 @@ func (c *Client) call(ctx context.Context, endpoint, token, name string, argumen
 		IsError bool `json:"isError"`
 	}
 	if resourceURI != "" && json.Unmarshal(result, &status) == nil && !status.IsError {
-		read, cancelRead := context.WithTimeout(ctx, requestTimeout)
-		defer cancelRead()
-		output.UI, output.UIError = session.readUI(read, resourceURI)
+		read, cancelRead := context.WithTimeout(ctx, appResourceTimeout)
+		// A resource failure discards only the UI: the tool already ran, so
+		// retrying would repeat its effects.
+		resource, readErr := session.readUI(read, resourceURI)
+		cancelRead()
+		if readErr != nil {
+			logger := c.logger
+			if logger == nil {
+				logger = slog.Default()
+			}
+			logger.WarnContext(ctx, "custommcp.app_resource_skipped", "reason", skipReason(readErr))
+		} else {
+			output.UI = resource
+		}
 	}
 	return output, nil
 }
