@@ -1197,6 +1197,29 @@ describe("Room Message timeline cards", () => {
     expect(screen.queryByRole("article")).toBeNull();
   });
 
+  it("renders an MCP App published against its confirmation card", () => {
+    const message = ordinaryAgentMessage();
+    message.raw_message = "Acceptance chart";
+    message.card_context_message_id = "message-card-1";
+    message.segments = [
+      {
+        type: "mcp_app",
+        content: message.raw_message,
+        html: "<p>Chart</p>",
+        operator_actor_id: "human-1",
+        resource_uri: "ui://app/chart",
+        tool_input: {},
+      },
+    ];
+
+    renderTimeline(message);
+
+    expect(screen.getByTitle("Acceptance chart")).toHaveAttribute(
+      "sandbox",
+      "allow-scripts",
+    );
+  });
+
   it("does not render an internal Typed Card decision receipt", () => {
     const message = ordinaryAgentMessage();
     message.author = {

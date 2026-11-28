@@ -74,6 +74,7 @@ import {
 import { MessageHtmlFragment } from "./message-html-fragment";
 import { MessageMeetingNotes } from "./message-meeting-notes";
 import { MessageMarkdown } from "./message-markdown";
+import { isTimelineMessage } from "./message-grouping";
 import { MessageReactionBar } from "./message-reactions/message-reaction-bar";
 import { MessageReactionPicker } from "./message-reactions/message-reaction-picker";
 import {
@@ -169,7 +170,7 @@ interface MessageRowProps {
 export const MessageRow = memo(function MessageRow(props: MessageRowProps) {
   const { message } = props;
 
-  if (message.card_context_message_id) return null;
+  if (!isTimelineMessage(message)) return null;
   if (message.message_kind === "room_notice") {
     return (
       <RoomNoticeRow
