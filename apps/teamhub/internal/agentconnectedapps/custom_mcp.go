@@ -42,7 +42,7 @@ func (s *Service) findCustomMCPTool(ctx context.Context, connection externalsour
 		return custommcp.Tool{}, err
 	}
 	for _, tool := range tools {
-		if action.ToolVersion == customMCPToolVersion && customMCPToolSlug(connection, tool.Name) == action.ToolSlug {
+		if tool.ModelVisible() && action.ToolVersion == customMCPToolVersion && customMCPToolSlug(connection, tool.Name) == action.ToolSlug {
 			return tool, nil
 		}
 	}
@@ -73,6 +73,7 @@ func (s *Service) searchCustomMCPTools(ctx context.Context, connection externals
 }
 
 func rankCustomMCPTools(tools []custommcp.Tool, connector, query string) []custommcp.Tool {
+	tools = slices.DeleteFunc(slices.Clone(tools), func(tool custommcp.Tool) bool { return !tool.ModelVisible() })
 	if query == "*" {
 		return tools
 	}

@@ -19,3 +19,20 @@ func TestRankCustomMCPToolsFindsMultiWordAndLateExactMatches(t *testing.T) {
 		}
 	}
 }
+
+func TestRankCustomMCPToolsHidesAppOnlyTools(t *testing.T) {
+	tools := []custommcp.Tool{
+		{Name: "visible"},
+		{Name: "hidden", Meta: &custommcp.ToolMeta{UI: &custommcp.ToolUI{Visibility: []string{"app"}}}},
+	}
+	for _, query := range []string{"*", "hidden"} {
+		for _, tool := range rankCustomMCPTools(tools, "Example", query) {
+			if tool.Name == "hidden" {
+				t.Fatalf("app-only tool exposed by query %q", query)
+			}
+		}
+	}
+	if len(tools) != 2 || tools[1].Name != "hidden" {
+		t.Fatal("search mutated the persisted catalog")
+	}
+}

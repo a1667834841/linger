@@ -17,6 +17,18 @@ Saving or editing a connector verifies its catalog. An explicit Agent grant
 allows discovery, and each tool call waits for the sponsor's confirmation.
 Approval rechecks the grant and the catalog revision before dispatch.
 
+Custom MCP discovery retains `_meta.ui` (and the legacy `ui/resourceUri`)
+and advertises `io.modelcontextprotocol/ui` with `text/html;profile=mcp-app`.
+Agent discovery and confirmation reject tools whose visibility excludes `model`.
+The `custommcp.Client.CallWithUI` transport entrypoint accepts an approved
+catalog Tool and reads its declared resource once after a successful call,
+before closing that same authenticated session. It accepts text or base64 HTML,
+checks the URI and MIME type, and caps decoded HTML at 2 MiB. UI errors stay
+separate from the tool outcome and must never trigger a tool retry. The ordinary
+`Call` path remains text-only; confirmation-to-message snapshot persistence and
+Web rendering are not wired yet. The minimal renderer must use a restrictive
+CSP without granting external domains or resource-requested permissions.
+
 ## Common Commands
 
 - `go test ./internal/<feature> -run <TestName>`: run one focused Go test from `apps/teamhub`.
