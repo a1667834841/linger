@@ -65,6 +65,9 @@ func NormalizeMessageCreateRequest(request httpapi.MessageCreateRequest) (Messag
 			if discriminator == "meeting_notes" {
 				return MessageContent{}, errors.New("meeting_notes segments are written by TeamHub")
 			}
+			if discriminator == "mcp_app" {
+				return MessageContent{}, errors.New("mcp_app segments are written by TeamHub")
+			}
 			if discriminator == "file" {
 				file, fileErr := segment.AsFileSegment()
 				if fileErr != nil || file.Filename != nil || file.MediaType != nil {
@@ -313,6 +316,16 @@ func validateMessageSegment(segment httpapi.MessageSegment) (string, error) {
 		var value httpapi.HtmlFragmentSegment
 		if err := decodeStrictJSON(bytes.NewReader(encoded), &value, "segment must contain one JSON object"); err != nil || value.Type != "html_fragment" || value.Content == "" || len(value.Content) > 1024 || strings.TrimSpace(value.Html) == "" || len(value.Html) > 2<<20 {
 			return "", errors.New("html fragment segment is invalid")
+		}
+		return value.Content, nil
+	case "mcp_app":
+		// Only stored Messages reach here: the create request rejects mcp_app.
+		var value httpapi.McpAppSegment
+		if err := decodeStrictJSON(bytes.NewReader(encoded), &value, "segment must contain one JSON object"); err != nil ||
+			value.Type != "mcp_app" || value.Content == "" || utf8.RuneCountInString(value.Content) > 1024 ||
+			!strings.HasPrefix(value.ResourceUri, "ui://") || strings.TrimSpace(value.Html) == "" || len(value.Html) > 2<<20 ||
+			!messageSegmentIDPattern.MatchString(value.OperatorActorId) {
+			return "", errors.New("mcp app segment is invalid")
 		}
 		return value.Content, nil
 	case "meeting_notes":

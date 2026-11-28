@@ -5730,6 +5730,30 @@ export interface components {
       /** @description The recording's Capture Session; its meeting in Library carries the full notes. */
       capture_id: components["schemas"]["Id"];
     };
+    /** @description A snapshot of the MCP App UI that a confirmed custom MCP tool call declared. Only TeamHub creates it, after the decider approves the call. Agents read only its content. */
+    McpAppSegment: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: "mcp_app";
+      /** @description Raw-message text for the App, shown where the App cannot render. */
+      content: string;
+      /** @description The ui:// resource the tool declared; the html is its snapshot. */
+      resource_uri: string;
+      /** @description The App HTML that TeamHub read once from the MCP server after the call. */
+      html: string;
+      /** @description The confirmed tool arguments, sent to the App as ui/notifications/tool-input. */
+      tool_input: {
+        [key: string]: unknown;
+      };
+      /** @description The MCP tool result, sent to the App as ui/notifications/tool-result. Omitted when it was too large to keep; clients then send a text result built from content. */
+      tool_result?: {
+        [key: string]: unknown;
+      };
+      /** @description The decider who approved the call. Clients offer App tool calls and messages only to this Actor; TeamHub checks the authority again on every call. */
+      operator_actor_id: components["schemas"]["Id"];
+    };
     MessageSegment:
       | components["schemas"]["ReferenceSegment"]
       | components["schemas"]["TextSegment"]
@@ -5738,7 +5762,8 @@ export interface components {
       | components["schemas"]["DocumentSegment"]
       | components["schemas"]["SkillSegment"]
       | components["schemas"]["ArtifactTreeSegment"]
-      | components["schemas"]["MeetingNotesSegment"];
+      | components["schemas"]["MeetingNotesSegment"]
+      | components["schemas"]["McpAppSegment"];
     MessageAttachment: {
       id: components["schemas"]["Id"];
       document_id: components["schemas"]["Id"];

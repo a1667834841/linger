@@ -26,6 +26,12 @@ function structuredSegmentFingerprint(
       ]);
     case "html_fragment":
       return JSON.stringify([segment.type, segment.content, segment.html]);
+    case "mcp_app":
+      return JSON.stringify([
+        segment.type,
+        segment.content,
+        segment.resource_uri,
+      ]);
     case "document":
       return JSON.stringify([
         segment.type,
@@ -107,7 +113,8 @@ export function CreationMessagePreview({
                 <span>
                   {t(cardsMessages.fileSegment, { name: segment.content })}
                 </span>
-              ) : segment.type === "html_fragment" ? (
+              ) : segment.type === "html_fragment" ||
+                segment.type === "mcp_app" ? (
                 <span>{segment.content}</span>
               ) : segment.type === "meeting_notes" ? (
                 <span>{t(cardsMessages.meetingSummary)}</span>
