@@ -176,7 +176,8 @@ func TestMcpAppFromConfirmationThroughAppToolCall(t *testing.T) {
 	if err := env.pool.QueryRow(t.Context(), `
 		SELECT id, author_actor_id, card_context_message_id, segments
 		FROM messages
-		WHERE room_id=$1 AND card_context_message_id=$2 AND author_actor_id=$3`,
+		WHERE room_id=$1 AND card_context_message_id=$2 AND author_actor_id=$3
+		  AND segments @> '[{"type":"mcp_app"}]'::jsonb`,
 		roomID, decisionMessageID, "actor_acme_official",
 	).Scan(&appMessageID, &appAuthor, &appContext, &segments); err != nil {
 		t.Fatalf("the confirmed App message was not published: %v", err)
@@ -211,9 +212,11 @@ func TestMcpAppFromConfirmationThroughAppToolCall(t *testing.T) {
 	}, "approve-again-"+receipt.ID); code == http.StatusOK {
 		t.Fatalf("a settled decision accepted another approval: %s", body)
 	}
+	// The ordinary decision handoff shares this card context but is not an App.
 	var appMessages int
 	if err := env.pool.QueryRow(t.Context(),
-		`SELECT count(*) FROM messages WHERE room_id=$1 AND card_context_message_id=$2`,
+		`SELECT count(*) FROM messages WHERE room_id=$1 AND card_context_message_id=$2
+		  AND segments @> '[{"type":"mcp_app"}]'::jsonb`,
 		roomID, decisionMessageID).Scan(&appMessages); err != nil || appMessages != 1 {
 		t.Fatalf("published %d App messages: %v", appMessages, err)
 	}
