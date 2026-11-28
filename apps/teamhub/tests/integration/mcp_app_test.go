@@ -220,10 +220,12 @@ func TestMcpAppFromConfirmationThroughAppToolCall(t *testing.T) {
 		roomID, decisionMessageID).Scan(&appMessages); err != nil || appMessages != 1 {
 		t.Fatalf("published %d App messages: %v", appMessages, err)
 	}
-	// A confirmation must not wake the Agent that requested it.
+	// The App publication must not wake the Agent that requested it.
 	var mentioned []string
 	if err := env.pool.QueryRow(t.Context(),
-		`SELECT mentioned_actor_ids FROM room_events WHERE resource_id=$1 AND event_type='message.created'`,
+		`SELECT message.mentioned_actor_ids FROM messages message
+		 JOIN room_events event ON event.resource_id=message.id AND event.room_id=message.room_id
+		 WHERE message.id=$1 AND event.event_type='message.created'`,
 		appMessageID).Scan(&mentioned); err != nil {
 		t.Fatal(err)
 	}
