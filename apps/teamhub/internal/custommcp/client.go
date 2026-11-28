@@ -442,10 +442,6 @@ func (s *session) post(ctx context.Context, id int, method string, params, resul
 	return ErrUnavailable
 }
 
-func decodeReply(response *http.Response, id int, result any) error {
-	return decodeReplyLimit(response, id, result, maxResponse)
-}
-
 func decodeReplyLimit(response *http.Response, id int, result any, limit int) error {
 	decode := func(raw []byte) (bool, error) {
 		var reply struct {

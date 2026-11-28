@@ -51,7 +51,7 @@ func TestCallWithUIKeepsSessionAndToolOutcome(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == http.MethodDelete {
 					methods = append(methods, "DELETE")
-					w.WriteHeader(200)
+					w.WriteHeader(http.StatusOK)
 					return
 				}
 				var request struct {
@@ -84,7 +84,7 @@ func TestCallWithUIKeepsSessionAndToolOutcome(t *testing.T) {
 					w.Header().Set("MCP-Session-Id", "fixture-session")
 					result = map[string]any{"protocolVersion": protocol, "capabilities": map[string]any{"tools": map[string]any{}}}
 				case "notifications/initialized":
-					w.WriteHeader(202)
+					w.WriteHeader(http.StatusAccepted)
 					return
 				case "tools/call":
 					result = map[string]any{"content": []any{}, "isError": test.toolError}
@@ -97,7 +97,7 @@ func TestCallWithUIKeepsSessionAndToolOutcome(t *testing.T) {
 					}
 					time.Sleep(test.delay)
 					if test.resource == nil {
-						w.WriteHeader(401)
+						w.WriteHeader(http.StatusUnauthorized)
 						return
 					}
 					result = map[string]any{"contents": []any{test.resource}}
