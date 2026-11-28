@@ -1,0 +1,58 @@
+name: TeamHub MCP App
+
+# Focused Linux proof of the two default MCP App integration tests. It is not
+# the TeamHub integration suite: process, migration-history, performance and
+# every other integration test stay local. The job reuses
+# apps/teamhub/scripts/with-test-database.sh, which starts one disposable
+# Compose PostgreSQL (pgvector/pg17, tmpfs, loopback, local teamhub/teamhub
+# credentials) and removes it on exit. No external database URL or secret is
+# set. Draft pull requests wait for ready_for_review, matching CI.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - .github/workflows/teamhub-mcp-app.yml
+      - .github/actions/setup/**
+      - apps/teamhub/**
+      - contracts/generated/go/**
+      - contracts/openapi/**
+      - skills/**
+  merge_group:
+    types: [checks_requested]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: teamhub-mcp-app-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+jobs:
+  mcp-app:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          node: "false"
+          install: "false"
+      - name: Focused MCP App integration tests
+        working-directory: apps/teamhub
+        shell: bash
+        run: |
+          set -o pipefail
+          status=0
+          ./scripts/with-test-database.sh go test ./tests/integration -count=1 -timeout 15m -v \
+            -run '^(TestMcpAppFromConfirmationThroughAppToolCall|TestMcpAppCallInAThreadResolvesParentMembership)$' \
+            2>&1 | tee "$RUNNER_TEMP/teamhub-mcp-app-test.log" || status=$?
+          if [ "$status" -ne 0 ]; then
+            echo "::error::Focused MCP App integration tests failed with exit $status. Log: $RUNNER_TEMP/teamhub-mcp-app-test.log"
+            echo "---- last 200 lines ----"
+            tail -n 200 "$RUNNER_TEMP/teamhub-mcp-app-test.log" || true
+            exit "$status"
+          fi
+          echo "Focused MCP App integration tests passed (exit 0)."
