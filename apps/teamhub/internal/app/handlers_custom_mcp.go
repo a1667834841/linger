@@ -33,7 +33,7 @@ func (a *App) saveCustomMCP(c *gin.Context) {
 		return
 	}
 	session := currentPrincipal(c).Session
-	config := externalsource.CustomMCPConnection{Name: input.Name, Endpoint: input.Endpoint}
+	config := externalsource.CustomMCPConnection{Name: input.Name, Endpoint: input.Endpoint, Description: input.Description}
 	if input.Id != nil {
 		config.ID, config.Revision = *input.Id, *input.Revision
 	}
@@ -72,6 +72,36 @@ func (a *App) deleteCustomMCP(c *gin.Context) {
 	}
 }
 
+func (a *App) updateCustomMCPDescription(c *gin.Context) {
+	var input httpapi.UpdateCustomMcpDescriptionJSONRequestBody
+	if decodeStrictJSON(http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10), &input, "invalid MCP description request") != nil ||
+		input.Revision < 1 || input.Description == nil {
+		a.writeError(c, http.StatusBadRequest, "INVALID_REQUEST", "A valid connector revision and description are required")
+		return
+	}
+	session := currentPrincipal(c).Session
+	err := a.externalSources.UpdateCustomMCPDescription(c.Request.Context(), session.AccountID, session.HumanTenantID, session.HumanActorID,
+		c.Param("connectionId"), input.Revision, *input.Description)
+	if !a.writeCustomMCPError(c, err) {
+		c.Status(http.StatusNoContent)
+	}
+}
+
+func (a *App) refreshCustomMCPTools(c *gin.Context) {
+	var input httpapi.RefreshCustomMcpToolsJSONRequestBody
+	if decodeStrictJSON(http.MaxBytesReader(c.Writer, c.Request.Body, 1024), &input, "invalid MCP refresh request") != nil || input.Revision < 1 {
+		a.writeError(c, http.StatusBadRequest, "INVALID_REQUEST", "A valid connector revision is required")
+		return
+	}
+	session := currentPrincipal(c).Session
+	result, err := a.externalSources.RefreshCustomMCPTools(c.Request.Context(), session.AccountID, session.HumanTenantID, session.HumanActorID,
+		c.Param("connectionId"), input.Revision)
+	if !a.writeCustomMCPError(c, err) {
+		c.Header("Cache-Control", "no-store")
+		c.JSON(http.StatusOK, result)
+	}
+}
+
 func (a *App) startCustomMCPOAuth(c *gin.Context) {
 	var input httpapi.StartCustomMcpOAuthJSONRequestBody
 	if decodeStrictJSON(http.MaxBytesReader(c.Writer, c.Request.Body, 24<<10), &input, "invalid MCP OAuth request") != nil ||
@@ -85,7 +115,7 @@ func (a *App) startCustomMCPOAuth(c *gin.Context) {
 		a.writeError(c, http.StatusBadRequest, "INVALID_REQUEST", "Invalid Desktop authorization callback")
 		return
 	}
-	item := externalsource.CustomMCPConnection{Name: input.Name, Endpoint: input.Endpoint}
+	item := externalsource.CustomMCPConnection{Name: input.Name, Endpoint: input.Endpoint, Description: input.Description}
 	if input.Id != nil {
 		item.ID, item.Revision = *input.Id, *input.Revision
 	}
@@ -165,6 +195,7 @@ func parseCustomMCPOAuthQuery(raw string) (custommcp.OAuthCallback, error) {
 }
 
 func (a *App) writeCustomMCPError(c *gin.Context, err error) bool {
+	var scope *custommcp.InsufficientScopeError
 	switch {
 	case err == nil:
 		return false
@@ -180,12 +211,18 @@ func (a *App) writeCustomMCPError(c *gin.Context, err error) bool {
 		a.writeError(c, http.StatusConflict, "CUSTOM_MCP_REAUTHORIZATION_REQUIRED", "Authorize the MCP connector again")
 	case errors.Is(err, custommcp.ErrOAuthRequired):
 		a.writeError(c, http.StatusConflict, "CUSTOM_MCP_OAUTH_REQUIRED", "The MCP server requires OAuth authorization")
+	case errors.Is(err, externalsource.ErrCustomMCPDescription):
+		a.writeError(c, http.StatusBadRequest, "INVALID_REQUEST", "Use up to 2,000 characters in the description and keep credentials in the authentication fields")
 	case errors.Is(err, custommcp.ErrInvalid), errors.Is(err, externalsource.ErrInvalid):
 		message := "Enter a public MCP URL and use HTTPS for a bearer token"
 		if a.cfg.ExternalApps.CustomMCPNetwork == custommcp.NetworkLocal {
 			message = "Enter an allowed MCP URL. Use HTTPS for a bearer token unless the server is on loopback."
 		}
 		a.writeError(c, http.StatusBadRequest, "INVALID_REQUEST", message)
+	case errors.As(err, &scope):
+		a.writeError(c, http.StatusForbidden, "FORBIDDEN", "The MCP server requires more permissions to discover tools")
+	case errors.Is(err, custommcp.ErrForbidden):
+		a.writeError(c, http.StatusForbidden, "FORBIDDEN", "The MCP server refused access")
 	case errors.Is(err, custommcp.ErrUnauthorized):
 		a.writeError(c, http.StatusBadRequest, "INVALID_REQUEST", "The MCP server rejected authentication")
 	case errors.Is(err, custommcp.ErrUnavailable):

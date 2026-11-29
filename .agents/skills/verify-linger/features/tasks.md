@@ -159,7 +159,7 @@ to have Chromium create and reopen the connector through the Web UI. Use
 pnpm --filter @linger/web run build:assets
 cd apps/teamhub
 TEAMHUB_TEST_DATABASE=isolated ./scripts/with-test-database.sh \
-  go test ./tests/integration -run '^TestCustomMCPConnectorFromSetupThroughAgentApproval$' -count=1 -v
+  go test ./tests/integration -run '^TestCustomMCP(ConnectorFromSetupThroughAgentApproval|RefreshReplacesOnlyTheCurrentOwnerCatalog|OAuthCallbackRefreshAndReauthorization)$' -count=1 -v
 ```
 
 The test uses real TeamHub HTTP, PostgreSQL, and the decision worker. A disposable
@@ -167,6 +167,16 @@ MCP adapter counts calls. TeamHub makes zero calls before approval, one after
 approval, and zero additional calls after the grant or connection is revoked.
 The Agent submits through the Agent API with a fixture credential. The test does
 not run a model or contact a public MCP endpoint.
+
+Add a description during setup, edit it in Manage, and reopen the connector.
+Verify that the Agent's connection list and tool search show the saved
+description after a grant. In Manage, select Test and refresh tools without
+entering a credential. Remove a tool from the test provider and verify that
+the new list replaces the cached list, including when the server returns zero
+tools. Fail discovery and verify that the prior list remains after reopening.
+Exercise anonymous, Bearer, and OAuth access, a superseding edit during discovery,
+and an attempt by another owner. The provider must receive no tool calls from
+the refresh. Retain the UI screenshots and the focused test log.
 
 ## Routines
 

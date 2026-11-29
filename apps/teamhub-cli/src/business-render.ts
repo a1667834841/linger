@@ -272,21 +272,27 @@ export function renderBusinessResult(command: string, result: Json): string {
       `Content: ${singleLine(result.content)}`,
       ...optionalLine("Due", result.due_at ?? result.due_text ?? undefined),
     ].join("\n");
-  if (command === "apps list")
+  if (command === "apps list") {
+    const connections = result.connections as Json[];
+    const columns: [string, string][] = [
+      ["CONNECTION ID", "connectionId"],
+      ["NAME", "name"],
+      ["DISPLAY NAME", "displayName"],
+      ["IDENTITY", "identityLabel"],
+    ];
+    if (connections.some(({ description }) => description)) {
+      columns.push(["DESCRIPTION", "description"]);
+    }
     return list(
       "connection",
-      (result.connections as Json[]).map((item) => ({
+      connections.map((item) => ({
         ...item,
         identityLabel: accountIdentityText(item.name, item.identityLabel),
       })),
-      [
-        ["CONNECTION ID", "connectionId"],
-        ["NAME", "name"],
-        ["DISPLAY NAME", "displayName"],
-        ["IDENTITY", "identityLabel"],
-      ],
+      columns,
       undefined,
     );
+  }
   if (command === "apps search") {
     const tools = result.tools as Json[];
     return [

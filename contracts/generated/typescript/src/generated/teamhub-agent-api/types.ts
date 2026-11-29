@@ -2962,6 +2962,8 @@ export interface components {
       app_key: string;
       display_name: string;
       identity_label: string;
+      /** @description Owner-written purpose, usage, and limitations of a custom connector. */
+      description?: string;
     };
     /** @description Whether AnotherMe watches one Sponsor-owned connection for things that need the Human's attention. */
     ConnectorAutoReminders: {

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { codePointString } from "../collaboration/tools/creation-schemas.js";
+
 const appKeySchema = z
   .string()
   .min(1)
@@ -24,6 +26,11 @@ const connectedAppSchema = z
       .string()
       .max(240)
       .describe("Account identity associated with the connection."),
+    description: codePointString({
+      max: 2_000,
+      description:
+        "Owner-written purpose, usage, and limitations of a custom connector.",
+    }).optional(),
   })
   .strict()
   .describe("One connected application account delegated to this Agent.");

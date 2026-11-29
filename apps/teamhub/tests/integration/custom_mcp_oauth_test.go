@@ -30,8 +30,8 @@ func TestCustomMCPOAuthCallbackRefreshAndReauthorization(t *testing.T) {
 	}))
 	bob := seedPeerHuman(t, env)
 	var origin string
-	var registrations, exchanges, refreshes, revocations atomic.Int32
-	var removeRefresh, rejectAccess, requireScope, rejectRefresh atomic.Bool
+	var registrations, exchanges, refreshes, revocations, calls atomic.Int32
+	var removeRefresh, rejectAccess, requireScope, rejectRefresh, replaceTool atomic.Bool
 	as := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -98,8 +98,18 @@ func TestCustomMCPOAuthCallbackRefreshAndReauthorization(t *testing.T) {
 			case "notifications/initialized":
 				w.WriteHeader(http.StatusAccepted)
 			case "tools/list":
-				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"tools":[{"name":"echo","inputSchema":{"type":"object"}}]}}`, message.ID)
+				if requireScope.Load() {
+					w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="read write"`)
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				name := "echo"
+				if replaceTool.Load() {
+					name = "replacement"
+				}
+				_, _ = fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%d,"result":{"tools":[{"name":%q,"inputSchema":{"type":"object"}}]}}`, message.ID, name)
 			case "tools/call":
+				calls.Add(1)
 				if requireScope.Load() {
 					w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="read write"`)
 					w.WriteHeader(http.StatusForbidden)
@@ -118,7 +128,7 @@ func TestCustomMCPOAuthCallbackRefreshAndReauthorization(t *testing.T) {
 	origin = as.URL
 
 	const base = "/v0/custom-mcp-connections"
-	input := map[string]any{"name": "OAuth fixture", "endpoint": origin + "/mcp"}
+	input := map[string]any{"name": "OAuth fixture", "endpoint": origin + "/mcp", "description": "Read shared project data."}
 	code, _, body := env.request(alice, http.MethodPost, base, input, "")
 	if code != http.StatusConflict || !bytes.Contains(body, []byte("CUSTOM_MCP_OAUTH_REQUIRED")) {
 		t.Fatalf("OAuth was not detected: %d %s", code, body)
@@ -200,6 +210,10 @@ func TestCustomMCPOAuthCallbackRefreshAndReauthorization(t *testing.T) {
 		}
 	}
 	checkStatus("ready")
+	if description := connector().Description; description == nil || *description != "Read shared project data." {
+		t.Fatal("OAuth callback did not persist the description")
+	}
+	delete(input, "description")
 	var sealedAccess, sealedCredentials []byte
 	err := env.pool.QueryRow(ctx, `SELECT encrypted_token,oauth_credentials FROM custom_mcp_connections WHERE connection_id=$1`, id).Scan(&sealedAccess, &sealedCredentials)
 	if err != nil || len(sealedAccess) == 0 || len(sealedCredentials) == 0 ||
@@ -247,7 +261,27 @@ func TestCustomMCPOAuthCallbackRefreshAndReauthorization(t *testing.T) {
 	if err := invoke(); err != nil || refreshes.Load() != 2 {
 		t.Fatalf("401 refresh did not retry once: %v", err)
 	}
+	refreshTools := func() (int, []byte) {
+		code, _, body := env.request(alice, http.MethodPost, base+"/"+id+"/refresh", map[string]int64{"revision": connection.Revision}, "")
+		return code, body
+	}
+	beforeCalls := calls.Load()
+	replaceTool.Store(true)
+	if code, body := refreshTools(); code != http.StatusOK || !bytes.Contains(body, []byte(`"name":"replacement"`)) || calls.Load() != beforeCalls {
+		t.Fatalf("OAuth discovery did not replace the catalog without calling a tool: %d %s", code, body)
+	}
+	connection.Revision++
+	if current := connector(); current.OAuthAuthorizedRevision == nil || *current.OAuthAuthorizedRevision >= current.Revision {
+		t.Fatal("tool refresh appeared to complete an OAuth authorization")
+	}
+	replaceTool.Store(false)
 	requireScope.Store(true)
+	if code, body := refreshTools(); code != http.StatusForbidden || calls.Load() != beforeCalls {
+		t.Fatalf("scope failure reached a tool or returned the wrong status: %d %s", code, body)
+	}
+	if current := connector(); current.Revision != connection.Revision || len(current.Tools) != 1 || current.Tools[0].Name != "replacement" {
+		t.Fatalf("scope failure changed the OAuth catalog: %+v", current)
+	}
 	var required *custommcp.InsufficientScopeError
 	if err := invoke(); !errors.As(err, &required) {
 		t.Fatalf("expected structured scope challenge: %v", err)
@@ -265,10 +299,13 @@ func TestCustomMCPOAuthCallbackRefreshAndReauthorization(t *testing.T) {
 	finish(alice, auth, auth.Query().Get("state"), origin, http.StatusOK, "Authorization complete")
 	connection.Revision++
 	checkStatus("ready")
+	if description := connector().Description; description == nil || *description != "Read shared project data." {
+		t.Fatal("reauthorization dropped the existing description")
+	}
 	rejectRefresh.Store(true)
 	advanceExpiry()
-	if err := invoke(); !errors.Is(err, externalsource.ErrCustomMCPReauthorization) {
-		t.Fatalf("invalid_grant: %v", err)
+	if code, body := refreshTools(); code != http.StatusConflict || !bytes.Contains(body, []byte("CUSTOM_MCP_REAUTHORIZATION_REQUIRED")) {
+		t.Fatalf("invalid_grant: %d %s", code, body)
 	}
 	checkStatus("reauthorization_required")
 	input["revision"] = connection.Revision

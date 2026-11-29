@@ -13,9 +13,14 @@ the same network policy as the MCP endpoint. Authorization binds PKCE, the
 redirect URI, and one-time state to the signed-in owner and connector revision.
 TeamHub seals the credentials and serializes token refreshes in PostgreSQL.
 The connector reports rejected authorization and required scopes separately.
-Saving or editing a connector verifies its catalog. An explicit Agent grant
-allows discovery, and each tool call waits for the sponsor's confirmation.
-Approval rechecks the grant and the catalog revision before dispatch.
+A connector may have an owner-written description. The Agent's connection list
+and tool search expose it through the existing grant. Owners can edit just the
+description without contacting the provider or repeating OAuth.
+Saving connection settings verifies the catalog. An owner can also refresh the
+catalog with saved authentication. TeamHub only uses MCP discovery for a refresh
+and replaces the entire catalog if discovery succeeds at the current revision.
+Each tool call waits for the sponsor's confirmation. Approval rechecks the
+grant and catalog revision before dispatch.
 
 Custom MCP discovery retains `_meta.ui` (and the legacy `ui/resourceUri`)
 and advertises `io.modelcontextprotocol/ui` with `text/html;profile=mcp-app`.

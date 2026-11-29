@@ -470,6 +470,8 @@ type CustomMcpConnection struct {
 	OauthRequestedScope      pgtype.Text        `json:"oauth_requested_scope"`
 	OauthRejected            bool               `json:"oauth_rejected"`
 	OauthRequiredScope       pgtype.Text        `json:"oauth_required_scope"`
+	Description              pgtype.Text        `json:"description"`
+	OauthAuthorizedRevision  pgtype.Int8        `json:"oauth_authorized_revision"`
 }
 
 type CustomMcpOauthAttempt struct {

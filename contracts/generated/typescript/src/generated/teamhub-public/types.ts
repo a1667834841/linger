@@ -2053,6 +2053,24 @@ export interface paths {
     delete: operations["deleteCustomMcpConnection"];
     options?: never;
     head?: never;
+    /** Edit the description without contacting the MCP server. */
+    patch: operations["updateCustomMcpDescription"];
+    trace?: never;
+  };
+  "/v0/custom-mcp-connections/{connectionId}/refresh": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Test the saved connection and replace its tool catalog after successful discovery. */
+    post: operations["refreshCustomMcpTools"];
+    delete?: never;
+    options?: never;
+    head?: never;
     patch?: never;
     trace?: never;
   };
@@ -7307,6 +7325,8 @@ export interface components {
       items: components["schemas"]["MemoryEntryListItem"][];
       next_cursor?: components["schemas"]["Cursor"];
     };
+    /** @description Owner-written purpose, usage, and limitations. Omit on save or OAuth start to retain it. Send an empty string to clear it. */
+    CustomMcpConnectorDescription: string;
     CustomMcpTool: {
       name: string;
       description?: string;
@@ -7317,6 +7337,7 @@ export interface components {
     CustomMcpConnection: {
       id: string;
       name: string;
+      description?: components["schemas"]["CustomMcpConnectorDescription"];
       /** Format: uri */
       endpoint: string;
       has_token: boolean;
@@ -7337,6 +7358,11 @@ export interface components {
         | "additional_scope_required";
       /** Format: date-time */
       token_expires_at?: string;
+      /**
+       * Format: int64
+       * @description Connection revision when the OAuth callback completed. Zero indicates a legacy authorization.
+       */
+      oauth_authorized_revision?: number;
       granted_scope?: string;
       requested_scope?: string;
       required_scope?: string;
@@ -7351,6 +7377,7 @@ export interface components {
         /** @enum {string} */
         code:
           | "INVALID_REQUEST"
+          | "STALE_REVISION"
           | "CUSTOM_MCP_OAUTH_REQUIRED"
           | "CUSTOM_MCP_REAUTHORIZATION_REQUIRED"
           | "CUSTOM_MCP_OAUTH_METADATA_INVALID"
@@ -12379,6 +12406,7 @@ export interface operations {
           /** Format: int64 */
           revision?: number;
           name: string;
+          description?: components["schemas"]["CustomMcpConnectorDescription"];
           /** Format: uri */
           endpoint: string;
           /** @description Omit on edit to retain the token for the same endpoint. Send an empty value to remove it. */
@@ -12444,6 +12472,7 @@ export interface operations {
           /** Format: int64 */
           revision?: number;
           name: string;
+          description?: components["schemas"]["CustomMcpConnectorDescription"];
           /** Format: uri */
           endpoint: string;
           desktop_callback_url?: components["schemas"]["ExternalConnectionDesktopCallbackURL"];
@@ -12546,6 +12575,84 @@ export interface operations {
         };
         content?: never;
       };
+    };
+  };
+  updateCustomMcpDescription: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        connectionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** Format: int64 */
+          revision: number;
+          /** @description Send an empty description to clear it. */
+          description: string;
+        };
+      };
+    };
+    responses: {
+      /** @description The description was saved. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      400: components["responses"]["BadRequest"];
+      404: components["responses"]["NotFound"];
+      409: components["responses"]["Conflict"];
+    };
+  };
+  refreshCustomMcpTools: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        connectionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": {
+          /** Format: int64 */
+          revision: number;
+        };
+      };
+    };
+    responses: {
+      /** @description The new connection revision and complete replacement catalog. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": {
+            /** Format: int64 */
+            revision: number;
+            tools: components["schemas"]["CustomMcpTool"][];
+          };
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      /** @description The connection changed or requires OAuth authorization. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomMcpErrorResponse"];
+        };
+      };
+      502: components["responses"]["BadGateway"];
     };
   };
   listExternalConnections: {

@@ -37,6 +37,10 @@ components:
         identity_label:
           type: string
           maxLength: 240
+        description:
+          type: string
+          maxLength: 2000
+          description: Owner-written purpose, usage, and limitations of a custom connector.
     AgentListConnectedAppsResponse:
       type: object
       additionalProperties: false

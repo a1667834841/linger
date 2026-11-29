@@ -951,6 +951,7 @@ const (
 	CUSTOMMCPOAUTHSTATEINVALID         CustomMcpErrorResponseErrorCode = "CUSTOM_MCP_OAUTH_STATE_INVALID"
 	CUSTOMMCPREAUTHORIZATIONREQUIRED   CustomMcpErrorResponseErrorCode = "CUSTOM_MCP_REAUTHORIZATION_REQUIRED"
 	INVALIDREQUEST                     CustomMcpErrorResponseErrorCode = "INVALID_REQUEST"
+	STALEREVISION                      CustomMcpErrorResponseErrorCode = "STALE_REVISION"
 )
 
 // Valid indicates whether the value is a known member of the CustomMcpErrorResponseErrorCode enum.
@@ -971,6 +972,8 @@ func (e CustomMcpErrorResponseErrorCode) Valid() bool {
 	case CUSTOMMCPREAUTHORIZATIONREQUIRED:
 		return true
 	case INVALIDREQUEST:
+		return true
+	case STALEREVISION:
 		return true
 	default:
 		return false
@@ -5877,11 +5880,17 @@ type CustomMcpConnection struct {
 
 	// AuthorizationStatus Omission means ready.
 	AuthorizationStatus *CustomMcpConnectionAuthorizationStatus `json:"authorization_status,omitempty"`
-	Endpoint            string                                  `json:"endpoint"`
-	GrantedScope        *string                                 `json:"granted_scope,omitempty"`
-	HasToken            bool                                    `json:"has_token"`
-	Id                  string                                  `json:"id"`
-	Name                string                                  `json:"name"`
+
+	// Description Owner-written purpose, usage, and limitations. Omit on save or OAuth start to retain it. Send an empty string to clear it.
+	Description  *CustomMcpConnectorDescription `json:"description,omitempty"`
+	Endpoint     string                         `json:"endpoint"`
+	GrantedScope *string                        `json:"granted_scope,omitempty"`
+	HasToken     bool                           `json:"has_token"`
+	Id           string                         `json:"id"`
+	Name         string                         `json:"name"`
+
+	// OauthAuthorizedRevision Connection revision when the OAuth callback completed. Zero indicates a legacy authorization.
+	OauthAuthorizedRevision *int64 `json:"oauth_authorized_revision,omitempty"`
 
 	// OauthClientId The client ID for a manually registered connector.
 	OauthClientId     *string                               `json:"oauth_client_id,omitempty"`
@@ -5901,6 +5910,9 @@ type CustomMcpConnectionAuthorizationStatus string
 
 // CustomMcpConnectionOauthRegistration defines model for CustomMcpConnection.OauthRegistration.
 type CustomMcpConnectionOauthRegistration string
+
+// CustomMcpConnectorDescription Owner-written purpose, usage, and limitations. Omit on save or OAuth start to retain it. Send an empty string to clear it.
+type CustomMcpConnectorDescription = string
 
 // CustomMcpErrorResponse defines model for CustomMcpErrorResponse.
 type CustomMcpErrorResponse struct {
@@ -10792,10 +10804,12 @@ type sessionCookieContextKey string
 
 // SaveCustomMcpConnectionJSONBody defines parameters for SaveCustomMcpConnection.
 type SaveCustomMcpConnectionJSONBody struct {
-	Endpoint string  `json:"endpoint"`
-	Id       *string `json:"id,omitempty"`
-	Name     string  `json:"name"`
-	Revision *int64  `json:"revision,omitempty"`
+	// Description Owner-written purpose, usage, and limitations. Omit on save or OAuth start to retain it. Send an empty string to clear it.
+	Description *CustomMcpConnectorDescription `json:"description,omitempty"`
+	Endpoint    string                         `json:"endpoint"`
+	Id          *string                        `json:"id,omitempty"`
+	Name        string                         `json:"name"`
+	Revision    *int64                         `json:"revision,omitempty"`
 
 	// Token Omit on edit to retain the token for the same endpoint. Send an empty value to remove it.
 	Token *string `json:"token,omitempty"`
@@ -10817,6 +10831,9 @@ type StartCustomMcpOAuthJSONBody struct {
 	// ClientSecret Omit to retain the secret for the same saved client and endpoint.
 	ClientSecret *string `json:"client_secret,omitempty"`
 
+	// Description Owner-written purpose, usage, and limitations. Omit on save or OAuth start to retain it. Send an empty string to clear it.
+	Description *CustomMcpConnectorDescription `json:"description,omitempty"`
+
 	// DesktopCallbackUrl One-time OAuth return address on the desktop client's IPv4 loopback listener.
 	DesktopCallbackUrl *ExternalConnectionDesktopCallbackURL `json:"desktop_callback_url,omitempty"`
 	Endpoint           string                                `json:"endpoint"`
@@ -10833,6 +10850,18 @@ type StartCustomMcpOAuthJSONBody struct {
 type TestCustomMcpConnectionJSONBody struct {
 	Endpoint string  `json:"endpoint"`
 	Token    *string `json:"token,omitempty"`
+}
+
+// UpdateCustomMcpDescriptionJSONBody defines parameters for UpdateCustomMcpDescription.
+type UpdateCustomMcpDescriptionJSONBody struct {
+	// Description Send an empty description to clear it.
+	Description *string `json:"description"`
+	Revision    int64   `json:"revision"`
+}
+
+// RefreshCustomMcpToolsJSONBody defines parameters for RefreshCustomMcpTools.
+type RefreshCustomMcpToolsJSONBody struct {
+	Revision int64 `json:"revision"`
 }
 
 // DownloadDocumentVersionParams defines parameters for DownloadDocumentVersion.
@@ -11284,6 +11313,12 @@ type StartCustomMcpOAuthJSONRequestBody StartCustomMcpOAuthJSONBody
 
 // TestCustomMcpConnectionJSONRequestBody defines body for TestCustomMcpConnection for application/json ContentType.
 type TestCustomMcpConnectionJSONRequestBody TestCustomMcpConnectionJSONBody
+
+// UpdateCustomMcpDescriptionJSONRequestBody defines body for UpdateCustomMcpDescription for application/json ContentType.
+type UpdateCustomMcpDescriptionJSONRequestBody UpdateCustomMcpDescriptionJSONBody
+
+// RefreshCustomMcpToolsJSONRequestBody defines body for RefreshCustomMcpTools for application/json ContentType.
+type RefreshCustomMcpToolsJSONRequestBody RefreshCustomMcpToolsJSONBody
 
 // DecideDecisionJSONRequestBody defines body for DecideDecision for application/json ContentType.
 type DecideDecisionJSONRequestBody = DecisionRequest

@@ -29,6 +29,8 @@ export type CustomMCPInput =
 export type CustomMCPConnection =
   CustomMCPPaths["post"]["responses"][200]["content"]["application/json"];
 export type CustomMCPTool = CustomMCPConnection["tools"][number];
+type CustomMCPRefresh =
+  paths["/v0/custom-mcp-connections/{connectionId}/refresh"]["post"]["responses"][200]["content"]["application/json"];
 type CustomMCPOAuthStart =
   paths["/v0/custom-mcp-connections/oauth/start"]["post"];
 export type CustomMCPOAuthInput =
@@ -45,6 +47,15 @@ export interface TeamHubExternalSourceClient {
     endpoint: string,
     token: string,
   ): Promise<{ tools: CustomMCPTool[] }>;
+  refreshCustomMCP(
+    connectionId: string,
+    revision: number,
+  ): Promise<CustomMCPRefresh>;
+  updateCustomMCPDescription(
+    connectionId: string,
+    revision: number,
+    description: string,
+  ): Promise<void>;
   deleteCustomMCP(connectionId: string): Promise<void>;
   startCustomMCPOAuth(
     input: CustomMCPOAuthInput,
@@ -139,6 +150,20 @@ export function createHttpTeamHubExternalSourceClient(
       data(
         api.POST("/v0/custom-mcp-connections/test", {
           body: { endpoint, token },
+        }),
+      ),
+    refreshCustomMCP: (connectionId, revision) =>
+      data(
+        api.POST("/v0/custom-mcp-connections/{connectionId}/refresh", {
+          params: { path: { connectionId } },
+          body: { revision },
+        }),
+      ),
+    updateCustomMCPDescription: (connectionId, revision, description) =>
+      done(
+        api.PATCH("/v0/custom-mcp-connections/{connectionId}", {
+          params: { path: { connectionId } },
+          body: { revision, description },
         }),
       ),
     deleteCustomMCP: (connectionId) =>
