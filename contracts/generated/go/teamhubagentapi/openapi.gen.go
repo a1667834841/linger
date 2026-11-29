@@ -1921,10 +1921,13 @@ type AgentCheckTaskResponse struct {
 
 // AgentConnectedApp defines model for AgentConnectedApp.
 type AgentConnectedApp struct {
-	AppKey        string `json:"app_key"`
-	ConnectionId  string `json:"connection_id"`
-	DisplayName   string `json:"display_name"`
-	IdentityLabel string `json:"identity_label"`
+	AppKey       string `json:"app_key"`
+	ConnectionId string `json:"connection_id"`
+
+	// Description Owner-written purpose, usage, and limitations of a custom connector.
+	Description   *string `json:"description,omitempty"`
+	DisplayName   string  `json:"display_name"`
+	IdentityLabel string  `json:"identity_label"`
 }
 
 // AgentConnectedAppTool defines model for AgentConnectedAppTool.

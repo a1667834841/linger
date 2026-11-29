@@ -79,6 +79,7 @@ type ConnectedApp struct {
 	AppKey       string
 	DisplayName  string
 	Identity     string
+	Description  *string
 }
 
 type AppTool struct {
@@ -532,6 +533,7 @@ func publicConnection(connection externalsource.AgentToolConnection) ConnectedAp
 	return ConnectedApp{
 		ConnectionID: connection.ID, AppKey: connection.AppKey,
 		DisplayName: connection.DisplayName, Identity: connection.IdentityLabel,
+		Description: connection.Description,
 	}
 }
 

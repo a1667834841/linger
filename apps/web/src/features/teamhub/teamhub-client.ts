@@ -168,6 +168,8 @@ const externalSourceClientMethods = [
   "listCustomMCP",
   "saveCustomMCP",
   "testCustomMCP",
+  "refreshCustomMCP",
+  "updateCustomMCPDescription",
   "deleteCustomMCP",
   "startCustomMCPOAuth",
   "completeCustomMCPOAuth",
@@ -199,10 +201,10 @@ const personalProfileClientMethods = [
   "deletePersonalInsight",
 ] as const satisfies ReadonlyArray<keyof TeamHubPersonalProfileClient>;
 
-function createLazyClient<Client extends object>(
-  methods: ReadonlyArray<keyof Client>,
+function createLazyClient<Client extends object, Method extends keyof Client>(
+  methods: readonly Method[],
   create: () => Promise<Client>,
-): Client {
+): Pick<Client, Method> {
   let client: Promise<Client> | undefined;
   const load = () => (client ??= create());
 
@@ -214,7 +216,7 @@ function createLazyClient<Client extends object>(
           (resolved[method] as (...values: never[]) => unknown)(...args),
         ),
     ]),
-  ) as Client;
+  ) as Pick<Client, Method>;
 }
 
 export function createTeamHubIdempotencyKey() {

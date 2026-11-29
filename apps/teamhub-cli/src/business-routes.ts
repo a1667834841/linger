@@ -212,5 +212,6 @@ function projectConnectedApp(
     appKey: connection.app_key,
     displayName: connection.display_name,
     identityLabel: connection.identity_label,
+    description: connection.description,
   };
 }

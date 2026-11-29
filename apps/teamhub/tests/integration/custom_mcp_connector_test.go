@@ -20,17 +20,29 @@ import (
 )
 
 const customMCPFixtureToken = "fixture" + "-mcp-token"
+const customMCPFixtureDescription = "Echo text for testing. Use short inputs."
 
 type customMCPFixture struct {
-	calls atomic.Int32
+	calls       atomic.Int32
+	discoveries atomic.Int32
+	browser     bool
 }
 
-func (*customMCPFixture) Discover(_ context.Context, endpoint, token string) ([]custommcp.Tool, error) {
+func (f *customMCPFixture) Discover(_ context.Context, endpoint, token string) ([]custommcp.Tool, error) {
 	if endpoint != "https://mcp.example.test/echo" || token != customMCPFixtureToken {
 		return nil, custommcp.ErrUnauthorized
 	}
+	name := "echo"
+	if f.browser {
+		switch f.discoveries.Add(1) {
+		case 3:
+			name = "new_tool"
+		case 4:
+			return nil, custommcp.ErrUnavailable
+		}
+	}
 	return []custommcp.Tool{{
-		Name: "echo", Description: "Echo a test value",
+		Name: name, Description: "Echo a test value",
 		InputSchema: json.RawMessage(`{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}`),
 	}}, nil
 }
@@ -48,7 +60,8 @@ func (f *customMCPFixture) Call(_ context.Context, endpoint, token, tool string,
 
 func TestCustomMCPConnectorFromSetupThroughAgentApproval(t *testing.T) {
 	allowParallelIntegrationTest(t)
-	provider := &customMCPFixture{}
+	evidence := os.Getenv("LINGER_CUSTOM_MCP_BROWSER_EVIDENCE")
+	provider := &customMCPFixture{browser: evidence != ""}
 	env, alice, issued, roomID := newAgentCLIIdentity(t,
 		withDeps(func(deps *app.Deps) { deps.CustomMCP = provider }),
 		withConfig(func(cfg *config.Config) {
@@ -58,7 +71,7 @@ func TestCustomMCPConnectorFromSetupThroughAgentApproval(t *testing.T) {
 		starting(app.JobQueue),
 	)
 	const base = "/v0/custom-mcp-connections"
-	if evidence := os.Getenv("LINGER_CUSTOM_MCP_BROWSER_EVIDENCE"); evidence != "" {
+	if evidence != "" {
 		if connectAnotherMeComputer(t, env, acmeTenant, "actor_acme_alice") == "" {
 			t.Fatal("the browser fixture could not provision Alice's Another Me")
 		}
@@ -70,7 +83,8 @@ func TestCustomMCPConnectorFromSetupThroughAgentApproval(t *testing.T) {
 		}
 		t.Log("browser created the connector through the production Web assets")
 	} else {
-		input := map[string]any{"name": "Example MCP", "endpoint": "https://mcp.example.test/echo", "token": customMCPFixtureToken}
+		input := map[string]any{"name": "Example MCP", "endpoint": "https://mcp.example.test/echo", "token": customMCPFixtureToken,
+			"description": customMCPFixtureDescription}
 		code, _, body := env.request(alice, http.MethodPost, base+"/test", map[string]any{"endpoint": input["endpoint"], "token": input["token"]}, "")
 		if code != http.StatusOK || !bytes.Contains(body, []byte(`"name":"echo"`)) {
 			t.Fatalf("test connection: %d %s", code, body)
@@ -92,7 +106,8 @@ func TestCustomMCPConnectorFromSetupThroughAgentApproval(t *testing.T) {
 		t.Fatalf("listed %d custom connectors", len(listed.Connections))
 	}
 	connector := listed.Connections[0]
-	if connector.ID == "" || !connector.HasToken || len(connector.Tools) != 1 {
+	if connector.ID == "" || !connector.HasToken || len(connector.Tools) != 1 ||
+		connector.Description == nil || *connector.Description != customMCPFixtureDescription {
 		t.Fatal("saved connector has an incomplete catalog")
 	}
 	var sealed []byte
@@ -117,8 +132,12 @@ func TestCustomMCPConnectorFromSetupThroughAgentApproval(t *testing.T) {
 		}
 	}
 	grant(true)
+	code, body = postAgentInRoom(t, env, issued.AccessToken, roomID, "/api/agent/v1/apps/connections", map[string]any{})
+	if code != http.StatusOK || !bytes.Contains(body, []byte(customMCPFixtureDescription)) {
+		t.Fatalf("Agent connection list omitted the description: %d %s", code, body)
+	}
 	code, body = search()
-	if code != http.StatusOK {
+	if code != http.StatusOK || !bytes.Contains(body, []byte(customMCPFixtureDescription)) {
 		t.Fatalf("search with grant: %d %s", code, body)
 	}
 	var discovered struct {

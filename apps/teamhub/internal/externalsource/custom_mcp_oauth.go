@@ -40,6 +40,7 @@ type customMCPOAuthAttempt struct {
 type customMCPOAuthConfig struct {
 	ID, Name, Endpoint, RequestedScope string
 	Revision                           int64
+	Description                        *string
 }
 
 // CustomMCPOAuthStart identifies the connection and browser URL for this attempt.
@@ -135,6 +136,11 @@ func (s *Service) StartCustomMCPOAuth(ctx context.Context, accountID, tenantID, 
 	} else if input.ClientID != "" && input.ClientID == previous.Client.ClientID {
 		options.ClientSecret = previous.Client.ClientSecret
 	}
+	description, err := normalizeCustomMCPDescription(item.Description, options.ClientSecret, previous.RefreshToken)
+	if err != nil {
+		return result, err
+	}
+	config.Description = description
 	client, connectURL, err := s.customMCP.oauth.StartOAuth(ctx, options)
 	if errors.Is(err, custommcp.ErrOAuthBindingChanged) {
 		return result, errors.Join(err, s.invalidateCustomMCPBinding(ctx, owner, config))
@@ -215,6 +221,9 @@ func (s *Service) saveCustomMCPOAuth(ctx context.Context, owner customMCPOwner, 
 	if strings.Contains(config.Name, token.AccessToken) || strings.Contains(config.Endpoint, token.AccessToken) {
 		return custommcp.ErrOAuthResponse
 	}
+	if _, err := normalizeCustomMCPDescription(config.Description, token.AccessToken, token.RefreshToken, client.ClientSecret); err != nil {
+		return err
+	}
 	tools, err := s.TestCustomMCP(ctx, config.Endpoint, token.AccessToken)
 	if err != nil {
 		return err
@@ -227,7 +236,7 @@ func (s *Service) saveCustomMCPOAuth(ctx context.Context, owner customMCPOwner, 
 		return err
 	}
 	_, err = s.persistCustomMCP(ctx, owner, CustomMCPConnection{
-		ID: config.ID, Name: config.Name, Endpoint: config.Endpoint, Revision: config.Revision,
+		ID: config.ID, Name: config.Name, Endpoint: config.Endpoint, Revision: config.Revision, Description: config.Description,
 		AuthMethod: "oauth", TokenExpiresAt: token.ExpiresAt, GrantedScope: token.Scope, RequestedScope: config.RequestedScope,
 	}, sealed, tools, customMCPCredentials{Client: client, RefreshToken: token.RefreshToken}, token.AccessToken)
 	return err

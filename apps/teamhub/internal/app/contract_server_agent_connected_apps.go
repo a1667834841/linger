@@ -120,6 +120,7 @@ func agentConnectedAppToContract(connection agentconnectedapps.ConnectedApp) tea
 		ConnectionId: connection.ConnectionID,
 		AppKey:       connection.AppKey,
 		DisplayName:  connection.DisplayName, IdentityLabel: connection.Identity,
+		Description: connection.Description,
 	}
 }
 

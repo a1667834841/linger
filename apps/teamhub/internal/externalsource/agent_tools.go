@@ -15,6 +15,7 @@ type AgentToolConnection struct {
 	ID                   string
 	AppKey               string
 	DisplayName          string
+	Description          *string
 	IdentityLabel        string
 	ToolkitSlug          string
 	UpstreamConnectionID string
@@ -42,7 +43,7 @@ func (s *Service) ListGrantedAgentToolConnectionsInTx(
 		SELECT connection.account_id,connection.id,connection.provider,
 		       coalesce(connection.identity_label,''),coalesce(connection.toolkit_slug,''),
 		       connection.upstream_connection_id,coalesce(connection.remote_team_id,''),connection.revision,
-		       CASE WHEN connection.provider=$5 THEN delegation.revision ELSE 0 END
+		       CASE WHEN connection.provider=$5 THEN delegation.revision ELSE 0 END,m.description
 		FROM external_connection_agent_grants delegation
 		JOIN external_connections connection ON connection.id=delegation.connection_id
 		JOIN agent_registrations registration
@@ -53,13 +54,14 @@ func (s *Service) ListGrantedAgentToolConnectionsInTx(
 		 AND represented.tenant_id=delegation.tenant_id
 		 AND represented.kind='human'
 		 AND represented.account_id=connection.account_id
+		LEFT JOIN custom_mcp_connections m ON connection.provider=$5 AND m.connection_id=connection.id
+		 AND m.tenant_id=delegation.tenant_id AND m.owner_actor_id=represented.id
 		WHERE delegation.agent_actor_id=$1 AND delegation.tenant_id=$2
 		  AND delegation.status='active'
 		  AND registration.status='active'
 		  AND registration.agent_type IN ('anotherme','general')
 		  AND connection.status='active'
-		  AND (connection.provider<>$5 OR EXISTS(SELECT 1 FROM custom_mcp_connections m
-		      WHERE m.connection_id=connection.id AND m.tenant_id=delegation.tenant_id AND m.owner_actor_id=represented.id))
+		  AND (connection.provider<>$5 OR m.connection_id IS NOT NULL)
 		  AND ($3='' OR connection.id=$3)
 		  AND ($4='' OR connection.provider=$4)
 		ORDER BY CASE connection.provider WHEN 'gmail' THEN 0 WHEN 'slack' THEN 1 ELSE 2 END,
@@ -76,7 +78,7 @@ func (s *Service) ListGrantedAgentToolConnectionsInTx(
 		if err := rows.Scan(
 			&connection.AccountID, &connection.ID, &connection.AppKey, &connection.IdentityLabel,
 			&connection.ToolkitSlug, &connection.UpstreamConnectionID, &connection.RemoteTeamID, &connection.Revision,
-			&connection.GrantRevision,
+			&connection.GrantRevision, &connection.Description,
 		); err != nil {
 			return nil, err
 		}

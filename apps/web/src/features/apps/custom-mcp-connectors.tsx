@@ -1,4 +1,4 @@
-import { HeadlessMantineProvider, TextInput } from "@mantine/core";
+import { HeadlessMantineProvider, Textarea, TextInput } from "@mantine/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -46,6 +46,11 @@ export function CustomMCPSection({
               <p className="truncate text-xs text-muted-foreground">
                 {connection.endpoint}
               </p>
+              {connection.description ? (
+                <p className="mt-1 line-clamp-2 break-words text-xs text-muted-foreground">
+                  {connection.description}
+                </p>
+              ) : null}
               {connection.authorization_status ===
               "reauthorization_required" ? (
                 <p className="mt-1 flex items-center gap-1.5 text-xs text-app-danger">
@@ -109,6 +114,8 @@ export function CustomMCPDialog({
   const t = useT();
   const queryClient = useQueryClient();
   const [name, setName] = useState(connection?.name ?? "");
+  const [description, setDescription] = useState(connection?.description ?? "");
+  const [revision, setRevision] = useState(connection?.revision ?? 0);
   const [endpoint, setEndpoint] = useState(connection?.endpoint ?? "");
   const [token, setToken] = useState("");
   const [keepToken, setKeepToken] = useState(connection?.has_token ?? false);
@@ -128,17 +135,45 @@ export function CustomMCPDialog({
     connection?.auth_method !== "oauth" &&
     keepToken &&
     endpoint.trim() === connection?.endpoint;
+  const descriptionEdit =
+    description.trim() !== (connection?.description ?? "");
+  const descriptionOnly =
+    connection &&
+    descriptionEdit &&
+    name.trim() === connection.name &&
+    endpoint.trim() === connection.endpoint &&
+    oauth === (connection.auth_method === "oauth") &&
+    (oauth
+      ? oauthForm.manual === (connection.oauth_registration === "manual") &&
+        oauthForm.clientID.trim() === (connection.oauth_client_id ?? "") &&
+        oauthForm.clientSecret === undefined
+      : Boolean(retainToken) === connection.has_token && token === "");
   const test = useMutation({
     mutationFn: () => client.testCustomMCP(endpoint.trim(), token),
     onSuccess: (result) => setTools(result.tools),
     onError: offerOAuth,
   });
+  const refresh = useMutation({
+    mutationFn: (id: string) => client.refreshCustomMCP(id, revision),
+    onSuccess: (result) => {
+      setRevision(result.revision);
+      setTools(result.tools);
+    },
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: customMCPQueryKey }),
+  });
+  const saveDescription = useMutation({
+    mutationFn: (id: string) =>
+      client.updateCustomMCPDescription(id, revision, description.trim()),
+    onSuccess: finish,
+  });
   const save = useMutation({
     mutationFn: () =>
       client.saveCustomMCP({
         id: connection?.id,
-        revision: connection?.revision,
+        revision: connection ? revision : undefined,
         name: name.trim(),
+        description: descriptionEdit ? description.trim() : undefined,
         endpoint: endpoint.trim(),
         token: retainToken ? undefined : token,
       }),
@@ -149,8 +184,9 @@ export function CustomMCPDialog({
     mutationFn: (redirectOnly: boolean) =>
       client.startCustomMCPOAuth({
         id: connection?.id,
-        revision: connection?.revision,
+        revision: connection ? revision : undefined,
         name: name.trim(),
+        description: descriptionEdit ? description.trim() : undefined,
         endpoint: endpoint.trim(),
         client_id: oauthForm.manual ? oauthForm.clientID.trim() : undefined,
         client_secret: oauthForm.manual ? oauthForm.clientSecret : undefined,
@@ -180,7 +216,7 @@ export function CustomMCPDialog({
       (item) =>
         item.id === attempt?.connection_id &&
         item.auth_method === "oauth" &&
-        item.revision > (connection?.revision ?? 0),
+        (item.oauth_authorized_revision ?? item.revision) > revision,
     );
   }
 
@@ -199,10 +235,22 @@ export function CustomMCPDialog({
     onSuccess: finish,
   });
   const pending =
-    test.isPending || save.isPending || remove.isPending || authorize.isPending;
-  const error = oauth
-    ? (authorize.error ?? remove.error)
-    : (test.error ?? save.error ?? remove.error);
+    test.isPending ||
+    refresh.isPending ||
+    saveDescription.isPending ||
+    save.isPending ||
+    remove.isPending ||
+    authorize.isPending;
+  const error =
+    refresh.error ??
+    saveDescription.error ??
+    (oauth
+      ? (authorize.error ?? remove.error)
+      : (test.error ?? save.error ?? remove.error));
+  const savedConnection =
+    progress.data?.connections.find(({ id }) => id === connection?.id) ??
+    connection;
+  const authorizationStatus = savedConnection?.authorization_status;
 
   async function finish() {
     await queryClient.invalidateQueries({ queryKey: customMCPQueryKey });
@@ -216,6 +264,8 @@ export function CustomMCPDialog({
   function resetPreview() {
     setTools(undefined);
     test.reset();
+    refresh.reset();
+    saveDescription.reset();
     save.reset();
     authorize.reset();
     updateOAuthForm({ redirectURI: "" });
@@ -270,22 +320,33 @@ export function CustomMCPDialog({
           <Button onClick={onClose}>{t(commonMessages.cancel)}</Button>
           <Button
             tone="primary"
-            data-voice-risk={oauth ? "confirm" : undefined}
+            data-voice-risk={oauth && !descriptionOnly ? "confirm" : undefined}
             disabled={
               pending ||
               !name.trim() ||
               !endpoint.trim() ||
               disconnect ||
-              (oauth && oauthForm.manual && !oauthForm.clientID.trim())
+              (!descriptionOnly &&
+                oauth &&
+                oauthForm.manual &&
+                !oauthForm.clientID.trim())
             }
-            onClick={() => (oauth ? authorize.mutate(false) : save.mutate())}
+            onClick={() => {
+              refresh.reset();
+              saveDescription.reset();
+              if (descriptionOnly) saveDescription.mutate(connection.id);
+              else if (oauth) authorize.mutate(false);
+              else save.mutate();
+            }}
           >
             {t(
-              oauth
-                ? connection?.auth_method === "oauth"
-                  ? m.customConnectorReauthorize
-                  : m.customConnectorAuthorize
-                : commonMessages.save,
+              descriptionOnly
+                ? m.customConnectorSaveDescription
+                : oauth
+                  ? connection?.auth_method === "oauth"
+                    ? m.customConnectorReauthorize
+                    : m.customConnectorAuthorize
+                  : commonMessages.save,
             )}
           </Button>
         </>
@@ -300,6 +361,15 @@ export function CustomMCPDialog({
               maxLength={160}
               onChange={(e) => setName(e.target.value)}
               value={name}
+            />
+            <Textarea
+              classNames={fieldClassNames}
+              label={t(m.customConnectorGuidance)}
+              placeholder={t(m.customConnectorGuidancePlaceholder)}
+              maxLength={2000}
+              rows={3}
+              onChange={(e) => setDescription(e.target.value)}
+              value={description}
             />
             <TextInput
               classNames={fieldClassNames}
@@ -336,7 +406,7 @@ export function CustomMCPDialog({
             </div>
             {oauth ? (
               <CustomMCPOAuthFields
-                connection={connection}
+                connection={savedConnection}
                 values={oauthForm}
                 onChange={updateOAuthForm}
                 canShowRedirect={Boolean(endpoint.trim())}
@@ -378,12 +448,35 @@ export function CustomMCPDialog({
                 {t(m.customConnectorTestedOnSave)}
               </p>
             ) : (
-              <Button disabled={!endpoint.trim()} onClick={() => test.mutate()}>
+              <Button
+                disabled={!endpoint.trim()}
+                onClick={() => {
+                  refresh.reset();
+                  test.mutate();
+                }}
+              >
                 {t(m.customConnectorTest)}
               </Button>
             )}
           </fieldset>
         </HeadlessMantineProvider>
+        {connection ? (
+          <Button
+            disabled={pending || disconnect || Boolean(attempt)}
+            onClick={() => {
+              test.reset();
+              saveDescription.reset();
+              setTools(savedConnection?.tools);
+              refresh.mutate(connection.id);
+            }}
+          >
+            {t(
+              refresh.isPending
+                ? m.customConnectorRefreshing
+                : m.customConnectorRefresh,
+            )}
+          </Button>
+        ) : null}
         {attempt?.authorization_url ? (
           <CustomMCPOAuthProgress
             blocked={blocked}
@@ -403,8 +496,9 @@ export function CustomMCPDialog({
           <CustomMCPToolPreview
             tools={tools}
             healthy={
-              connection?.authorization_status !== "reauthorization_required" &&
-              connection?.authorization_status !== "additional_scope_required"
+              !refresh.error &&
+              authorizationStatus !== "reauthorization_required" &&
+              authorizationStatus !== "additional_scope_required"
             }
           />
         ) : null}

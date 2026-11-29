@@ -51,15 +51,17 @@ describe("direct command business boundary", () => {
   it("projects every Connected Apps HTTP result to the published CLI result schema", async () => {
     const connection = {
       connection_id: "connection_1",
-      app_key: "notion",
-      display_name: "Test Notion",
+      app_key: "custom_mcp",
+      display_name: "Project Data",
       identity_label: "Fixture account",
+      description: "Read project data. Use only shared projects.",
     } satisfies components["schemas"]["AgentConnectedApp"];
     const expectedConnection = {
       connectionId: "connection_1",
-      appKey: "notion",
-      displayName: "Test Notion",
+      appKey: "custom_mcp",
+      displayName: "Project Data",
       identityLabel: "Fixture account",
+      description: connection.description,
     };
     const list = {
       connections: [connection],
@@ -76,7 +78,7 @@ describe("direct command business boundary", () => {
       tool_version: "20261009_00",
       name: "Fetch page",
       description: "Fetch a page",
-      app_key: "notion",
+      app_key: "custom_mcp",
       input_schema: {
         type: "object",
         properties: { page_id: { type: "string" } },

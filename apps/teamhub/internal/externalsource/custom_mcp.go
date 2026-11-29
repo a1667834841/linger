@@ -32,20 +32,22 @@ type CustomMCPClient interface {
 
 // CustomMCPConnection is the owner-visible configuration. It never contains credentials.
 type CustomMCPConnection struct {
-	ID                  string                      `json:"id"`
-	Name                string                      `json:"name"`
-	Endpoint            string                      `json:"endpoint"`
-	HasToken            bool                        `json:"has_token"`
-	Revision            int64                       `json:"revision"`
-	Tools               []custommcp.Tool            `json:"tools"`
-	AuthMethod          string                      `json:"auth_method"`
-	AuthorizationStatus string                      `json:"authorization_status"`
-	TokenExpiresAt      *time.Time                  `json:"token_expires_at,omitempty"`
-	GrantedScope        string                      `json:"granted_scope,omitempty"`
-	RequiredScope       *string                     `json:"required_scope,omitempty"`
-	OAuthClientID       string                      `json:"oauth_client_id,omitempty"`
-	OAuthRegistration   custommcp.OAuthRegistration `json:"oauth_registration,omitempty"`
-	RequestedScope      string                      `json:"requested_scope,omitempty"`
+	ID                      string                      `json:"id"`
+	Name                    string                      `json:"name"`
+	Description             *string                     `json:"description,omitempty"`
+	Endpoint                string                      `json:"endpoint"`
+	HasToken                bool                        `json:"has_token"`
+	Revision                int64                       `json:"revision"`
+	Tools                   []custommcp.Tool            `json:"tools"`
+	AuthMethod              string                      `json:"auth_method"`
+	AuthorizationStatus     string                      `json:"authorization_status"`
+	OAuthAuthorizedRevision *int64                      `json:"oauth_authorized_revision,omitempty"`
+	TokenExpiresAt          *time.Time                  `json:"token_expires_at,omitempty"`
+	GrantedScope            string                      `json:"granted_scope,omitempty"`
+	RequiredScope           *string                     `json:"required_scope,omitempty"`
+	OAuthClientID           string                      `json:"oauth_client_id,omitempty"`
+	OAuthRegistration       custommcp.OAuthRegistration `json:"oauth_registration,omitempty"`
+	RequestedScope          string                      `json:"requested_scope,omitempty"`
 }
 
 // ConfigureCustomMCP installs the client and optional encryption key. The policy configures the default client.
@@ -69,13 +71,14 @@ func (s *Service) TestCustomMCP(ctx context.Context, endpoint, token string) ([]
 // ListCustomMCP returns only configurations in the current owner's tenant.
 func (s *Service) ListCustomMCP(ctx context.Context, tenantID, ownerActorID string) ([]CustomMCPConnection, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT c.id,c.identity_label,m.endpoint,m.encrypted_token IS NOT NULL,c.revision,m.tools,
+		SELECT c.id,c.identity_label,m.description,m.endpoint,m.encrypted_token IS NOT NULL,c.revision,m.tools,
 			m.auth_method,CASE WHEN m.auth_method='oauth' AND
 				(m.oauth_rejected OR (NOT m.oauth_refreshable AND m.oauth_expires_at <= now()) OR m.encrypted_token IS NULL)
 				THEN 'reauthorization_required' WHEN m.oauth_required_scope IS NOT NULL THEN 'additional_scope_required'
 				ELSE 'ready' END,m.oauth_expires_at,COALESCE(m.oauth_scope,''),
 				m.oauth_required_scope, CASE WHEN m.oauth_registration='manual' THEN COALESCE(m.oauth_client_id,'') ELSE '' END,
-				COALESCE(m.oauth_registration,''),COALESCE(m.oauth_requested_scope,'')
+				COALESCE(m.oauth_registration,''),COALESCE(m.oauth_requested_scope,''),
+				CASE WHEN m.auth_method='oauth' THEN COALESCE(m.oauth_authorized_revision,0) END
 		FROM custom_mcp_connections m JOIN external_connections c ON c.id=m.connection_id
 		WHERE m.tenant_id=$1 AND m.owner_actor_id=$2 AND c.status='active'
 		ORDER BY c.created_at,c.id`, tenantID, ownerActorID)
@@ -84,9 +87,9 @@ func (s *Service) ListCustomMCP(ctx context.Context, tenantID, ownerActorID stri
 	}
 	result, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (CustomMCPConnection, error) {
 		var item CustomMCPConnection
-		err := row.Scan(&item.ID, &item.Name, &item.Endpoint, &item.HasToken, &item.Revision, &item.Tools,
+		err := row.Scan(&item.ID, &item.Name, &item.Description, &item.Endpoint, &item.HasToken, &item.Revision, &item.Tools,
 			&item.AuthMethod, &item.AuthorizationStatus, &item.TokenExpiresAt, &item.GrantedScope,
-			&item.RequiredScope, &item.OAuthClientID, &item.OAuthRegistration, &item.RequestedScope)
+			&item.RequiredScope, &item.OAuthClientID, &item.OAuthRegistration, &item.RequestedScope, &item.OAuthAuthorizedRevision)
 		return item, err
 	})
 	if result == nil && err == nil {
@@ -118,21 +121,20 @@ func (s *Service) SaveCustomMCP(ctx context.Context, accountID, tenantID, ownerA
 		if err != nil {
 			return CustomMCPConnection{}, err
 		}
-		if len(sealed) != 0 {
-			if s.customMCP.box == nil {
-				return CustomMCPConnection{}, ErrManagedKeyStorageMissing
-			}
-			plaintext, err := s.customMCP.box.Open(sealed)
-			if err != nil {
-				return CustomMCPConnection{}, err
-			}
-			token = string(plaintext)
+		token, err = s.customMCP.openToken(sealed)
+		if err != nil {
+			return CustomMCPConnection{}, err
 		}
 	}
 	if !validCustomMCPName(item.Name) ||
 		(token != "" && (strings.Contains(item.Name, token) || strings.Contains(item.Endpoint, token))) {
 		return CustomMCPConnection{}, ErrInvalid
 	}
+	description, err := normalizeCustomMCPDescription(item.Description, token)
+	if err != nil {
+		return CustomMCPConnection{}, err
+	}
+	item.Description = description
 	if token != "" && len(sealed) == 0 {
 		if s.customMCP.box == nil {
 			return CustomMCPConnection{}, ErrManagedKeyStorageMissing
@@ -182,12 +184,16 @@ func (s *Service) persistCustomMCP(ctx context.Context, owner customMCPOwner, it
 		if err == nil {
 			_, err = tx.Exec(ctx, `INSERT INTO custom_mcp_connections
 				(connection_id,tenant_id,owner_actor_id,endpoint,encrypted_token,tools,auth_method,oauth_client_id,
-				 oauth_issuer,oauth_credentials,oauth_expires_at,oauth_scope,oauth_registration,oauth_refreshable,oauth_requested_scope)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''),NULLIF($9,''),$10,$11,NULLIF($12,''),NULLIF($13,''),$14,NULLIF($15,''))`,
+				 oauth_issuer,oauth_credentials,oauth_expires_at,oauth_scope,oauth_registration,oauth_refreshable,oauth_requested_scope,description,oauth_authorized_revision)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''),NULLIF($9,''),$10,$11,NULLIF($12,''),NULLIF($13,''),$14,NULLIF($15,''),NULLIF($16,''),
+				 CASE WHEN $7='oauth' THEN 1 END)`,
 				item.ID, owner.tenantID, owner.actorID, item.Endpoint, sealed, tools, item.AuthMethod,
-				client.ClientID, client.Issuer, oauthSealed, item.TokenExpiresAt, item.GrantedScope, client.Registration, refreshable, item.RequestedScope)
+				client.ClientID, client.Issuer, oauthSealed, item.TokenExpiresAt, item.GrantedScope, client.Registration, refreshable, item.RequestedScope, item.Description)
 		}
 		item.Revision = 1
+		if item.Description != nil && *item.Description == "" {
+			item.Description = nil
+		}
 	} else {
 		err = tx.QueryRow(ctx, `
 			UPDATE external_connections c SET identity_label=$5,revision=c.revision+1,updated_at=now(),status_checked_at=now()
@@ -205,12 +211,15 @@ func (s *Service) persistCustomMCP(ctx context.Context, owner customMCPOwner, it
 				FROM custom_mcp_connections WHERE connection_id=$1`, item.ID).Scan(&old.credentials, &old.access)
 		}
 		if err == nil {
-			_, err = tx.Exec(ctx, `UPDATE custom_mcp_connections SET endpoint=$2,encrypted_token=$3,tools=$4,
+			err = tx.QueryRow(ctx, `UPDATE custom_mcp_connections SET endpoint=$2,encrypted_token=$3,tools=$4,
 				auth_method=$5,oauth_client_id=NULLIF($6,''),oauth_issuer=NULLIF($7,''),oauth_credentials=$8,
 				oauth_expires_at=$9,oauth_scope=NULLIF($10,''),oauth_rejected=false,oauth_required_scope=NULL,
-				oauth_registration=NULLIF($11,''),oauth_registration_invalid=false,oauth_refreshable=$12,oauth_requested_scope=NULLIF($13,'') WHERE connection_id=$1`,
+				oauth_registration=NULLIF($11,''),oauth_registration_invalid=false,oauth_refreshable=$12,oauth_requested_scope=NULLIF($13,''),
+				description=NULLIF(COALESCE($14,description),''),
+				oauth_authorized_revision=CASE WHEN $5='oauth' THEN $15::bigint END WHERE connection_id=$1 RETURNING description`,
 				item.ID, item.Endpoint, sealed, tools, item.AuthMethod,
-				client.ClientID, client.Issuer, oauthSealed, item.TokenExpiresAt, item.GrantedScope, client.Registration, refreshable, item.RequestedScope)
+				client.ClientID, client.Issuer, oauthSealed, item.TokenExpiresAt, item.GrantedScope, client.Registration, refreshable, item.RequestedScope, item.Description, item.Revision).
+				Scan(&item.Description)
 		}
 	}
 	if err != nil {
@@ -306,61 +315,73 @@ func (s *Service) InvokeMcpAppCall(ctx context.Context, ownerActorID string, cal
 }
 
 func (s *Service) invokeCustomMCP(ctx context.Context, connection AgentToolConnection, name string, arguments map[string]any, tool *custommcp.Tool) (custommcp.CallResult, error) {
+	result, _, err := withCustomMCPAccess(ctx, s, connection, func(endpoint, token string) (custommcp.CallResult, error) {
+		if tool != nil {
+			return s.customMCP.client.CallWithUI(ctx, endpoint, token, *tool, arguments)
+		}
+		result, err := s.customMCP.client.Call(ctx, endpoint, token, name, arguments)
+		return custommcp.CallResult{Result: result}, err
+	})
+	return result, err
+}
+
+// Both discovery and invocation use the same OAuth refresh and challenge handling.
+func withCustomMCPAccess[T any](ctx context.Context, s *Service, connection AgentToolConnection, operation func(string, string) (T, error)) (T, customMCPAccess, error) {
+	var zero T
 	if s.customMCP == nil {
-		return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, ErrUnavailable)
+		return zero, customMCPAccess{}, errors.Join(custommcp.ErrNotDispatched, ErrUnavailable)
 	}
 	access, err := readCustomMCPAccess(ctx, s.pool, connection)
 	if err != nil {
-		return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, err)
+		return zero, access, errors.Join(custommcp.ErrNotDispatched, err)
 	}
 	if access.oauth {
 		if access.rejected || len(access.sealed) == 0 {
-			return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, ErrCustomMCPReauthorization)
+			return zero, access, errors.Join(custommcp.ErrNotDispatched, ErrCustomMCPReauthorization)
 		}
 		if access.refreshable && access.refreshDue {
 			access, err = s.refreshCustomMCP(ctx, connection, access, false)
 			if err != nil {
-				return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, err)
+				return zero, access, errors.Join(custommcp.ErrNotDispatched, err)
 			}
 		} else if access.expired {
-			return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, ErrCustomMCPReauthorization)
+			return zero, access, errors.Join(custommcp.ErrNotDispatched, ErrCustomMCPReauthorization)
 		}
 	}
-	result, err := s.callCustomMCP(ctx, access, name, arguments, tool)
+	dispatch := func(access customMCPAccess) (T, error) {
+		token, err := s.customMCP.openToken(access.sealed)
+		if err != nil {
+			return zero, errors.Join(custommcp.ErrNotDispatched, err)
+		}
+		return operation(access.endpoint, token)
+	}
+	result, err := dispatch(access)
 	if access.oauth && errors.Is(err, custommcp.ErrUnauthorized) && !errors.Is(err, custommcp.ErrForbidden) {
 		failed := err
 		access, err = s.refreshCustomMCP(ctx, connection, access, true)
 		if err != nil {
-			return custommcp.CallResult{}, errors.Join(failed, err)
+			return zero, access, errors.Join(failed, err)
 		}
 		// HTTP 401 refuses the credentials. Retry once with the replacement token.
-		result, err = s.callCustomMCP(ctx, access, name, arguments, tool)
+		result, err = dispatch(access)
 		if errors.Is(err, custommcp.ErrUnauthorized) && !errors.Is(err, custommcp.ErrForbidden) {
-			return custommcp.CallResult{}, errors.Join(err, s.markCustomMCPAuthorization(ctx, connection.ID, access.sealed, nil))
+			return zero, access, errors.Join(ErrCustomMCPReauthorization, err, s.markCustomMCPAuthorization(ctx, connection.ID, access.sealed, nil))
 		}
 	}
 	var scope *custommcp.InsufficientScopeError
 	if access.oauth && errors.As(err, &scope) {
-		return custommcp.CallResult{}, errors.Join(err, s.markCustomMCPAuthorization(ctx, connection.ID, access.sealed, &scope.Scope))
+		return zero, access, errors.Join(err, s.markCustomMCPAuthorization(ctx, connection.ID, access.sealed, &scope.Scope))
 	}
-	return result, err
+	return result, access, err
 }
 
-func (s *Service) callCustomMCP(ctx context.Context, access customMCPAccess, name string, arguments map[string]any, tool *custommcp.Tool) (custommcp.CallResult, error) {
-	var token []byte
-	if len(access.sealed) != 0 {
-		if s.customMCP.box == nil {
-			return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, ErrUnavailable)
-		}
-		var err error
-		token, err = s.customMCP.box.Open(access.sealed)
-		if err != nil {
-			return custommcp.CallResult{}, errors.Join(custommcp.ErrNotDispatched, err)
-		}
+func (m *customMCPCatalog) openToken(sealed []byte) (string, error) {
+	if len(sealed) == 0 {
+		return "", nil
 	}
-	if tool != nil {
-		return s.customMCP.client.CallWithUI(ctx, access.endpoint, string(token), *tool, arguments)
+	if m == nil || m.box == nil {
+		return "", ErrManagedKeyStorageMissing
 	}
-	result, err := s.customMCP.client.Call(ctx, access.endpoint, string(token), name, arguments)
-	return custommcp.CallResult{Result: result}, err
+	token, err := m.box.Open(sealed)
+	return string(token), err
 }

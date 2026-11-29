@@ -2524,6 +2524,8 @@ paths:
     $ref: '../paths/custom-mcp-connections.yaml#/paths/~1v0~1custom-mcp-connections~1oauth~1callback'
   /v0/custom-mcp-connections/{connectionId}:
     $ref: '../paths/custom-mcp-connections.yaml#/paths/~1v0~1custom-mcp-connections~1{connectionId}'
+  /v0/custom-mcp-connections/{connectionId}/refresh:
+    $ref: '../paths/custom-mcp-connections.yaml#/paths/~1v0~1custom-mcp-connections~1{connectionId}~1refresh'
   /v0/external-connections:
     get:
       tags: [External Sources]
