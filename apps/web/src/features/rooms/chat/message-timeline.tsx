@@ -71,6 +71,7 @@ import type { RoomCardDecision } from "../cards/room-message-card-contract";
 import type { DocumentCardMetadata } from "../files/document-card-metadata";
 import { ActorAvatar } from "../members/actor-avatar";
 import { isRunWorking } from "@/features/teamhub/run-status";
+import type { McpAppDraftInput, McpAppToolCall } from "./mcp-app-card";
 import {
   MessageRow,
   PendingMessageRow,
@@ -135,6 +136,8 @@ interface MessageTimelineProps {
   onOpenDirectChat?: (actorId: string) => void;
   onOpenUrl?: (url: string) => void;
   onMentionAuthor?: (actor: TeamHubActorRef) => void;
+  onMcpAppDraft?: (draft: McpAppDraftInput) => boolean;
+  onMcpAppToolCall?: McpAppToolCall;
   onForwardMessage?: (message: TeamHubMessage) => void;
   onReply?: (message: TeamHubMessage) => void;
   onToggleReaction?: (
@@ -181,6 +184,8 @@ export function MessageTimeline({
   onOpenDirectChat,
   onOpenUrl,
   onMentionAuthor,
+  onMcpAppDraft,
+  onMcpAppToolCall,
   onForwardMessage,
   onReply,
   onToggleReaction,
@@ -287,6 +292,8 @@ export function MessageTimeline({
           onOpenUrl={onOpenUrl}
           onOpenThread={onOpenThread}
           onMentionAuthor={onMentionAuthor}
+          onMcpAppDraft={onMcpAppDraft}
+          onMcpAppToolCall={onMcpAppToolCall}
           onForwardMessage={onForwardMessage}
           onReply={onReply}
           onToggleReaction={onToggleReaction}
@@ -325,6 +332,8 @@ export function MessageTimeline({
           onOpenUrl={onOpenUrl}
           onOpenThread={onOpenThread}
           onMentionAuthor={onMentionAuthor}
+          onMcpAppDraft={onMcpAppDraft}
+          onMcpAppToolCall={onMcpAppToolCall}
           onReply={onReply}
           presentations={presentations}
           selectedContextMessageIds={selectedContextMessageIds}
@@ -1457,6 +1466,8 @@ function LinkedSourceMessagePanel({
   onOpenUrl,
   onOpenThread,
   onMentionAuthor,
+  onMcpAppDraft,
+  onMcpAppToolCall,
   onReply,
   presentations,
   selectedContextMessageIds,
@@ -1484,6 +1495,8 @@ function LinkedSourceMessagePanel({
     options?: { focusComposer?: boolean },
   ) => void;
   onMentionAuthor?: (actor: TeamHubActorRef) => void;
+  onMcpAppDraft?: (draft: McpAppDraftInput) => boolean;
+  onMcpAppToolCall?: McpAppToolCall;
   onForwardMessage?: (message: TeamHubMessage) => void;
   onReply?: (message: TeamHubMessage) => void;
   presentations: Record<string, TeamHubMessagePresentation>;
@@ -1557,6 +1570,8 @@ function LinkedSourceMessagePanel({
             onOpenProfile={onOpenProfile}
             onOpenThread={onOpenThread}
             onMentionAuthor={onMentionAuthor}
+            onMcpAppDraft={onMcpAppDraft}
+            onMcpAppToolCall={onMcpAppToolCall}
             onReply={onReply}
             presentation={presentations[linkedSource.message.id]}
             selectedAsContext={selectedContextMessageIds.has(

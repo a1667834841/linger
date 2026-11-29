@@ -220,3 +220,8 @@ func TestCustomMCPConnectorFromSetupThroughAgentApproval(t *testing.T) {
 		t.Fatalf("search after disconnect: %d %s", code, body)
 	}
 }
+
+func (f *customMCPFixture) CallWithUI(ctx context.Context, endpoint, token string, tool custommcp.Tool, arguments map[string]any) (custommcp.CallResult, error) {
+	result, err := f.Call(ctx, endpoint, token, tool.Name, arguments)
+	return custommcp.CallResult{Result: result}, err
+}

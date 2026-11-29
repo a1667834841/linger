@@ -176,6 +176,29 @@ describe("messageBodyBlocks", () => {
   });
 });
 
+describe("messageBodyBlocks with an MCP App", () => {
+  it("keeps the App view between the text before and after it", () => {
+    const app = {
+      content: "Chart ready",
+      html: "<p>chart</p>",
+      operator_actor_id: "actor-human",
+      resource_uri: "ui://app/chart",
+      tool_input: { metric: "latency" },
+      type: "mcp_app" as const,
+    };
+    const blocks = messageBodyBlocks([
+      { content: "Here it is\n", type: "text" },
+      app,
+      { content: "Ask me for changes", type: "text" },
+    ]);
+    expect(blocks).toEqual([
+      { body: "Here it is", kind: "text" },
+      { kind: "mcp_app", segment: app },
+      { body: "Ask me for changes", kind: "text" },
+    ]);
+  });
+});
+
 describe("messageBodyRuns", () => {
   const file = {
     content: "brief.md",

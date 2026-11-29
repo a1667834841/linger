@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/simplexai-labs/linger/apps/teamhub/internal/messagecreation"
 )
 
 const (
@@ -43,6 +45,13 @@ func normalizeTurnMessage(input TurnMessageInput) (TurnMessageInput, error) {
 	author := *input.Author
 	author.ActorID = strings.TrimSpace(author.ActorID)
 	author.DisplayName = strings.TrimSpace(author.DisplayName)
+	// Agents read an MCP App as its text, so its HTML never counts toward
+	// the turn bound.
+	projected, err := messagecreation.AgentVisibleSegments(input.Segments)
+	if err != nil {
+		return TurnMessageInput{}, ErrInvalid
+	}
+	input.Segments = projected
 	if input.MessageID == "" || len(input.MessageID) > 255 || strings.TrimSpace(input.RawMessage) == "" ||
 		utf8.RuneCountInString(input.RawMessage) > 50000 || len(input.Segments) == 0 || len(input.Segments) > maxTurnSegmentsBytes ||
 		author.ActorID == "" || len(author.ActorID) > 255 ||

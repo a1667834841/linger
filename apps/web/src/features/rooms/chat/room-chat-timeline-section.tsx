@@ -92,6 +92,8 @@ export function RoomChatTimelineSection({
       actorKinds={actions.actorKinds}
       onForwardMessage={setForwardMessage}
       onMentionAuthor={interactions.mentionAuthor}
+      onMcpAppDraft={interactions.insertMcpAppDraft}
+      onMcpAppToolCall={interactions.callMcpAppTool}
       onOpenMessageFile={navigation.openMessageFile}
       onOpenArtifact={navigation.previewArtifact}
       onOpenProfile={actions.openActorProfile}

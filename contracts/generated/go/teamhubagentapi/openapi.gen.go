@@ -3352,6 +3352,28 @@ type Id = string
 // ManifestVersion Immutable strict Semantic Version for a Skill Manifest.
 type ManifestVersion = string
 
+// McpAppSegment A snapshot of the MCP App UI that a confirmed custom MCP tool call declared. Only TeamHub creates it, after the decider approves the call. Agents read only its content.
+type McpAppSegment struct {
+	// Content Raw-message text for the App, shown where the App cannot render.
+	Content string `json:"content"`
+
+	// Html The App HTML that TeamHub read once from the MCP server after the call.
+	Html string `json:"html"`
+
+	// OperatorActorId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
+	OperatorActorId Id `json:"operator_actor_id"`
+
+	// ResourceUri The ui:// resource the tool declared; the html is its snapshot.
+	ResourceUri string `json:"resource_uri"`
+
+	// ToolInput The confirmed tool arguments, sent to the App as ui/notifications/tool-input.
+	ToolInput map[string]interface{} `json:"tool_input"`
+
+	// ToolResult The MCP tool result, sent to the App as ui/notifications/tool-result. Omitted when it was too large to keep; clients then send a text result built from content.
+	ToolResult *map[string]interface{} `json:"tool_result,omitempty"`
+	Type       string                  `json:"type"`
+}
+
 // MeetingNotesSegment A finished recording's quick notes, which TeamHub writes from its transcript after posting the recording and transcript. Clients read them from the Capture's quick_notes. Only TeamHub creates it.
 type MeetingNotesSegment struct {
 	// CaptureId Opaque, case-sensitive identifier. Clients must not infer type or time from it.
@@ -5284,6 +5306,34 @@ func (t *MessageSegment) MergeMeetingNotesSegment(v MeetingNotesSegment) error {
 	return err
 }
 
+// AsMcpAppSegment returns the union data inside the MessageSegment as a McpAppSegment
+func (t MessageSegment) AsMcpAppSegment() (McpAppSegment, error) {
+	var body McpAppSegment
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMcpAppSegment overwrites any union data inside the MessageSegment as the provided McpAppSegment
+func (t *MessageSegment) FromMcpAppSegment(v McpAppSegment) error {
+	v.Type = "mcp_app"
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMcpAppSegment performs a merge with any union data inside the MessageSegment, using the provided McpAppSegment
+func (t *MessageSegment) MergeMcpAppSegment(v McpAppSegment) error {
+	v.Type = "mcp_app"
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t MessageSegment) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"type"`
@@ -5306,6 +5356,8 @@ func (t MessageSegment) ValueByDiscriminator() (interface{}, error) {
 		return t.AsFileSegment()
 	case "html_fragment":
 		return t.AsHtmlFragmentSegment()
+	case "mcp_app":
+		return t.AsMcpAppSegment()
 	case "meeting_notes":
 		return t.AsMeetingNotesSegment()
 	case "reference":

@@ -199,3 +199,44 @@ SET status=sqlc.arg(status)::text,
     END,
     finished_at=clock_timestamp()
 WHERE id=sqlc.arg(id)::text;
+
+-- name: ClaimDecisionForExecution :one
+SELECT kind, tenant_id, room_id, message_id, requested_by_actor_id, decider_actor_id, request, status
+FROM decisions WHERE id=$1 FOR UPDATE;
+
+-- name: GetMcpAppCardDecision :one
+-- An App tool call is authorized only by the succeeded write decision whose
+-- card the snapshot confirms, in the same Room and tenant.
+SELECT id, requested_by_actor_id, decider_actor_id, request
+FROM decisions
+WHERE message_id=$1 AND tenant_id=$2 AND room_id=$3
+  AND kind='connector_write' AND status='succeeded';
+
+-- name: GetMcpAppMessage :one
+-- An App action starts from the snapshot message itself, so it must be in the
+-- caller's Room and carry an mcp_app segment. A Thread names the Message's own
+-- Room but holds membership in its parent, so membership resolves through
+-- collaboration_membership_room_id; card_context_message_id is the confirmation
+-- card the snapshot was published against.
+SELECT message.id AS message_id, message.tenant_id, message.room_id,
+       message.author_actor_id, message.card_context_message_id,
+       caller.id AS actor_id
+FROM messages message
+JOIN actors caller
+  ON caller.tenant_id=message.tenant_id
+ AND caller.account_id=sqlc.arg(account_id)::text
+ AND caller.kind='human'
+JOIN room_members membership
+  ON membership.tenant_id=message.tenant_id
+ AND membership.room_id=collaboration_membership_room_id(message.room_id)
+ AND membership.actor_id=caller.id
+JOIN rooms room
+  ON room.id=membership.room_id
+ AND room.tenant_id=membership.tenant_id
+ AND room.deletion_started_at IS NULL
+WHERE message.id=sqlc.arg(id)::text
+  AND message.room_id=sqlc.arg(room_id)::text
+  AND EXISTS (
+    SELECT 1 FROM jsonb_array_elements(message.segments) segment
+    WHERE segment->>'type' = 'mcp_app'
+  );

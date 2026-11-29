@@ -1312,6 +1312,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v0/rooms/{roomId}/messages/{messageId}/mcp-app/tool-calls": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        roomId: components["parameters"]["RoomId"];
+        messageId: components["parameters"]["MessageId"];
+      };
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run one tool the MCP App in this Message asks for.
+     * @description Authorized by Room membership plus the succeeded connector write decision this Message's card context points at: only the Human who confirmed that decision may act, and only while they still own the connection. The request never carries the connection, its credentials, or the caller; the tool runs at the connection's current revision. A tool-reported isError is a normal 200 answer, and an uncertain call is never retried.
+     */
+    post: operations["callMcpAppTool"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v0/rooms/{roomId}/messages/{messageId}/thread": {
     parameters: {
       query?: never;
@@ -5730,6 +5753,30 @@ export interface components {
       /** @description The recording's Capture Session; its meeting in Library carries the full notes. */
       capture_id: components["schemas"]["Id"];
     };
+    /** @description A snapshot of the MCP App UI that a confirmed custom MCP tool call declared. Only TeamHub creates it, after the decider approves the call. Agents read only its content. */
+    McpAppSegment: {
+      /**
+       * @description discriminator enum property added by openapi-typescript
+       * @enum {string}
+       */
+      type: "mcp_app";
+      /** @description Raw-message text for the App, shown where the App cannot render. */
+      content: string;
+      /** @description The ui:// resource the tool declared; the html is its snapshot. */
+      resource_uri: string;
+      /** @description The App HTML that TeamHub read once from the MCP server after the call. */
+      html: string;
+      /** @description The confirmed tool arguments, sent to the App as ui/notifications/tool-input. */
+      tool_input: {
+        [key: string]: unknown;
+      };
+      /** @description The MCP tool result, sent to the App as ui/notifications/tool-result. Omitted when it was too large to keep; clients then send a text result built from content. */
+      tool_result?: {
+        [key: string]: unknown;
+      };
+      /** @description The decider who approved the call. Clients offer App tool calls and messages only to this Actor; TeamHub checks the authority again on every call. */
+      operator_actor_id: components["schemas"]["Id"];
+    };
     MessageSegment:
       | components["schemas"]["ReferenceSegment"]
       | components["schemas"]["TextSegment"]
@@ -5738,7 +5785,8 @@ export interface components {
       | components["schemas"]["DocumentSegment"]
       | components["schemas"]["SkillSegment"]
       | components["schemas"]["ArtifactTreeSegment"]
-      | components["schemas"]["MeetingNotesSegment"];
+      | components["schemas"]["MeetingNotesSegment"]
+      | components["schemas"]["McpAppSegment"];
     MessageAttachment: {
       id: components["schemas"]["Id"];
       document_id: components["schemas"]["Id"];
@@ -6446,6 +6494,26 @@ export interface components {
       room_id: components["schemas"]["Id"];
       message: components["schemas"]["Message"];
       room_binding_ids: components["schemas"]["Id"][];
+    };
+    McpAppToolCallRequest: {
+      /** @description The tool name exactly as the current catalog exposes it. */
+      name: string;
+      /** @description Tool arguments only. The connection, its credentials, and the caller never come from the request. */
+      arguments: {
+        [key: string]: unknown;
+      };
+    };
+    /** @description The tool's CallToolResult, unchanged. A tool-reported isError is an ordinary answer, not an HTTP error. */
+    McpAppToolCallResult: {
+      content?: {
+        [key: string]: unknown;
+      }[];
+      structuredContent?: {
+        [key: string]: unknown;
+      };
+      isError?: boolean;
+    } & {
+      [key: string]: unknown;
     };
     ThreadRoom: {
       room: components["schemas"]["Room"];
@@ -11266,6 +11334,88 @@ export interface operations {
       401: components["responses"]["Unauthenticated"];
       404: components["responses"]["NotFound"];
       409: components["responses"]["Conflict"];
+    };
+  };
+  callMcpAppTool: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        roomId: components["parameters"]["RoomId"];
+        messageId: components["parameters"]["MessageId"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["McpAppToolCallRequest"];
+      };
+    };
+    responses: {
+      /** @description The tool's CallToolResult, unchanged. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["McpAppToolCallResult"];
+        };
+      };
+      /** @description The body is not exactly a tool name and JSON object arguments (INVALID_REQUEST). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      401: components["responses"]["Unauthenticated"];
+      /** @description The caller did not confirm this snapshot, is no longer the connection owner, or the tool is not exposed to Apps (MCP_APP_FORBIDDEN, MCP_APP_TOOL_NOT_ALLOWED). */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The Room, the Message, or its MCP App snapshot is not visible to this caller (MCP_APP_NOT_FOUND). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The connection needs new authorization or is otherwise unavailable (MCP_APP_CONNECTION_UNAVAILABLE). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The tool call certainly did not run (MCP_APP_CALL_FAILED): a broken handshake, a protocol error answer, or an authorization refusal before dispatch. */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description The tool call may have run (MCP_APP_CALL_UNKNOWN); clients must not retry it automatically. */
+      504: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
     };
   };
   createOrGetMessageThread: {

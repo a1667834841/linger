@@ -622,3 +622,36 @@ components:
             $ref: "#/components/schemas/MessageSearchHit"
         page:
           $ref: "./common.yaml#/components/schemas/PageMeta"
+    McpAppToolCallRequest:
+      type: object
+      additionalProperties: false
+      required: [name, arguments]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The tool name exactly as the current catalog exposes it.
+        arguments:
+          type: object
+          additionalProperties: true
+          description: >-
+            Tool arguments only. The connection, its credentials, and the caller never come
+            from the request.
+    McpAppToolCallResult:
+      type: object
+      additionalProperties: true
+      description: >-
+        The tool's CallToolResult, unchanged. A tool-reported isError is an ordinary answer,
+        not an HTTP error.
+      properties:
+        content:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        structuredContent:
+          type: object
+          additionalProperties: true
+        isError:
+          type: boolean

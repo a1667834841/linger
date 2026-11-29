@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +49,23 @@ func TestNormalizeTurnMessageFreezesExecutableSnapshot(t *testing.T) {
 		string(message.Segments) != `[{"content":"Do the work","type":"text"}]` || message.Author == nil ||
 		message.Author.ActorID != "actor_alice" || message.Author.Kind != "human" || message.Author.DisplayName != "Alice" {
 		t.Fatalf("unexpected message snapshot: %+v", message)
+	}
+}
+
+func TestNormalizeTurnMessageReadsMcpAppAsText(t *testing.T) {
+	app, err := json.Marshal([]map[string]any{{
+		"type": "mcp_app", "content": "Dashboard", "resource_uri": "ui://app/view.html",
+		"html": strings.Repeat("a", 2<<20), "tool_input": map[string]any{}, "operator_actor_id": "actor_owner",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, err := normalizeTurnMessage(TurnMessageInput{
+		MessageID: "message_1", RawMessage: "Dashboard", Segments: app,
+		Author: &TurnMessageAuthor{ActorID: "actor_agent", Kind: "agent", DisplayName: "Helper"},
+	})
+	if err != nil || string(message.Segments) != `[{"content":"Dashboard","type":"text"}]` {
+		t.Fatalf("message=%s error=%v", message.Segments, err)
 	}
 }
 

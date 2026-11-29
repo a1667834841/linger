@@ -1197,7 +1197,9 @@ const parseMessageSegments = (
           content: requiredTextSegmentContent(segment.content),
         };
       case "meeting_notes":
-        // A recording's quick notes reach an Agent as their text.
+      case "mcp_app":
+        // A recording's quick notes and an MCP App reach an Agent as their
+        // text; TeamHub already removes an App's HTML and tool data.
         return {
           type: "text",
           content: requiredTextSegmentContent(segment.content),

@@ -2275,3 +2275,108 @@ describe("MessageComposer history", () => {
     expect(editor).toHaveValue("");
   });
 });
+
+describe("MessageComposer MCP App drafts", () => {
+  const codex = {
+    display_name: "Codex",
+    id: "actor-codex",
+    kind: "agent" as const,
+    tenant_id: "tenant-1",
+  };
+
+  it("appends an App message after the existing draft and mentions its Agent", () => {
+    const ref = createRef<MessageComposerHandle>();
+    const onSend = vi.fn();
+    render(
+      <MessageComposer
+        attachmentEnabled
+        mentionOptions={[codex]}
+        onSend={onSend}
+        ref={ref}
+      />,
+    );
+    const editor = screen.getByLabelText<HTMLTextAreaElement>("Message Room");
+    fireEvent.change(editor, { target: { value: "Keep this" } });
+
+    let accepted = false;
+    act(() => {
+      accepted =
+        ref.current?.insertMcpAppMessage({
+          agent: codex,
+          text: "  From the app  ",
+        }) ?? false;
+    });
+
+    expect(accepted).toBe(true);
+    expect(editor).toHaveValue("Keep this\nFrom the app @Codex");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith({
+      body: "Keep this\nFrom the app @Codex",
+      files: [],
+      mentions: [codex],
+    });
+  });
+
+  it("appends two App messages that arrive before the next render", () => {
+    const ref = createRef<MessageComposerHandle>();
+    const onSend = vi.fn();
+    render(
+      <MessageComposer
+        attachmentEnabled
+        mentionOptions={[codex]}
+        onSend={onSend}
+        ref={ref}
+      />,
+    );
+    const editor = screen.getByLabelText<HTMLTextAreaElement>("Message Room");
+    fireEvent.change(editor, { target: { value: "Keep this" } });
+    const file = new File(["fixture"], "report.csv");
+    fireEvent.change(screen.getByLabelText("Choose message attachments"), {
+      target: { files: [file] },
+    });
+
+    // Both calls run in one batch, before React renders the first append.
+    act(() => {
+      ref.current?.insertMcpAppMessage({ agent: codex, text: "First" });
+      ref.current?.insertMcpAppMessage({ agent: codex, text: "Second" });
+    });
+
+    expect(editor).toHaveValue("Keep this\nFirst @Codex\nSecond @Codex");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(onSend).toHaveBeenCalledWith({
+      body: "Keep this\nFirst @Codex\nSecond @Codex",
+      files: [expect.objectContaining({ name: "report.csv" })],
+      mentions: [codex],
+    });
+  });
+
+  it("keeps attachments and refuses an empty App message", () => {
+    const ref = createRef<MessageComposerHandle>();
+    render(
+      <MessageComposer
+        attachmentEnabled
+        mentionOptions={[codex]}
+        onSend={vi.fn()}
+        ref={ref}
+      />,
+    );
+    const file = new File(["fixture"], "report.csv");
+    fireEvent.change(screen.getByLabelText("Choose message attachments"), {
+      target: { files: [file] },
+    });
+
+    let accepted = true;
+    act(() => {
+      accepted =
+        ref.current?.insertMcpAppMessage({ agent: codex, text: "   " }) ?? true;
+    });
+
+    expect(accepted).toBe(false);
+    expect(screen.getByText("report.csv")).toBeVisible();
+    act(() => {
+      ref.current?.insertMcpAppMessage({ agent: codex, text: "Done" });
+    });
+    expect(screen.getByLabelText("Message Room")).toHaveValue("Done @Codex");
+    expect(screen.getByText("report.csv")).toBeVisible();
+  });
+});

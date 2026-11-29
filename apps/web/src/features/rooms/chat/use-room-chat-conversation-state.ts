@@ -92,6 +92,7 @@ export function useRoomChatConversationState({
       tenantId,
     );
   const interactions = useRoomMessageInteractions({
+    client,
     currentActorId,
     mentionOptions,
     roomId,

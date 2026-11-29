@@ -24,6 +24,10 @@ type AgentToolConnection struct {
 	Revision     int64
 	// GrantRevision pins custom tool approvals across revocation and regrant.
 	GrantRevision int64
+	// OwnerActorID switches the authorization from the Agent's grant to the human
+	// who owns the credentials. Only an App tool call, which the owner confirmed
+	// and now drives from the UI, uses it.
+	OwnerActorID string
 }
 
 func (s *Service) ListGrantedAgentToolConnectionsInTx(

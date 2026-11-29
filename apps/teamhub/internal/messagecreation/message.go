@@ -56,6 +56,11 @@ type Segment struct {
 	EntryDocumentVersionID string `json:"entry_document_version_id,omitempty"`
 	// CaptureID is a meeting_notes segment's recording.
 	CaptureID string `json:"capture_id,omitempty"`
+	// The mcp_app fields hold an MCP App snapshot; only NewMcpAppContent sets them.
+	ResourceURI     string  `json:"resource_uri,omitempty"`
+	ToolInput       RawJSON `json:"tool_input,omitempty"`
+	ToolResult      RawJSON `json:"tool_result,omitempty"`
+	OperatorActorID string  `json:"operator_actor_id,omitempty"`
 }
 
 // ValidDocumentPresentation reports whether a document segment may carry
@@ -383,6 +388,11 @@ func validateSegment(segment Segment) error {
 		return ErrInvalid
 	}
 	if segment.Type != "meeting_notes" && segment.CaptureID != "" {
+		return ErrInvalid
+	}
+	// mcp_app is never accepted from a writer; NewMcpAppContent builds it.
+	if segment.Type == "mcp_app" || segment.ResourceURI != "" || segment.ToolInput != "" ||
+		segment.ToolResult != "" || segment.OperatorActorID != "" {
 		return ErrInvalid
 	}
 	switch segment.Type {

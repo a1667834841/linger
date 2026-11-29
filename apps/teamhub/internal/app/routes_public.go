@@ -119,6 +119,7 @@ func (a *App) publicRoutes() []contractRoute {
 		route(http.MethodGet, "/v0/rooms/:roomId/messages/:messageId", nil, session, a.getMessage),
 		route(http.MethodGet, "/v0/rooms/:roomId/messages/:messageId/activities", nil, session, a.getMessageActivities),
 		route(http.MethodPost, "/v0/rooms/:roomId/messages/:messageId/forward", httpapi.ForwardRoomMessageParams{}, session, idempotencyKeyRequired, a.forwardRoomMessage),
+		route(http.MethodPost, "/v0/rooms/:roomId/messages/:messageId/mcp-app/tool-calls", nil, session, a.callMcpAppTool),
 		route(http.MethodDelete, "/v0/rooms/:roomId/messages/:messageId/reactions/:reactionId", nil, session, a.deleteMessageReaction),
 		route(http.MethodPut, "/v0/rooms/:roomId/messages/:messageId/reactions/:reactionId", nil, session, a.putMessageReaction),
 		route(http.MethodPost, "/v0/rooms/:roomId/messages/:messageId/thread", nil, session, a.createOrGetMessageThread),

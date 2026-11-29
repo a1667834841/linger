@@ -163,6 +163,49 @@ components:
           description: >-
             Widget HTML or SVG markup inlined by show_fragment. This is message content,
             not a published Document. Ordinary delivered Documents use presentation=card.
+    McpAppSegment:
+      type: object
+      additionalProperties: false
+      required:
+        [type, content, resource_uri, html, tool_input, operator_actor_id]
+      description: >-
+        A snapshot of the MCP App UI that a confirmed custom MCP tool call declared. Only TeamHub
+        creates it, after the decider approves the call. Agents read only its content.
+      properties:
+        type:
+          type: string
+          const: mcp_app
+        content:
+          type: string
+          minLength: 1
+          maxLength: 1024
+          description: Raw-message text for the App, shown where the App cannot render.
+        resource_uri:
+          type: string
+          minLength: 6
+          maxLength: 2048
+          pattern: "^ui://"
+          description: The ui:// resource the tool declared; the html is its snapshot.
+        html:
+          type: string
+          minLength: 1
+          maxLength: 2097152
+          description: The App HTML that TeamHub read once from the MCP server after the call.
+        tool_input:
+          type: object
+          additionalProperties: true
+          description: The confirmed tool arguments, sent to the App as ui/notifications/tool-input.
+        tool_result:
+          type: object
+          additionalProperties: true
+          description: >-
+            The MCP tool result, sent to the App as ui/notifications/tool-result. Omitted when it was
+            too large to keep; clients then send a text result built from content.
+        operator_actor_id:
+          $ref: "#/components/schemas/Id"
+          description: >-
+            The decider who approved the call. Clients offer App tool calls and messages only to
+            this Actor; TeamHub checks the authority again on every call.
     MeetingNotesSegment:
       type: object
       additionalProperties: false
@@ -287,6 +330,7 @@ components:
         - $ref: "#/components/schemas/SkillSegment"
         - $ref: "#/components/schemas/ArtifactTreeSegment"
         - $ref: "#/components/schemas/MeetingNotesSegment"
+        - $ref: "#/components/schemas/McpAppSegment"
       discriminator:
         propertyName: type
         mapping:
@@ -298,6 +342,7 @@ components:
           skill: "#/components/schemas/SkillSegment"
           artifact_tree: "#/components/schemas/ArtifactTreeSegment"
           meeting_notes: "#/components/schemas/MeetingNotesSegment"
+          mcp_app: "#/components/schemas/McpAppSegment"
     ArtifactVersionRef:
       type: object
       additionalProperties: false

@@ -60,11 +60,14 @@ export function timeStartsConversation(
   );
 }
 
-/** Card context Messages render inside their card, and runtime Messages never
- * render as rows. */
+/** MCP Apps keep their confirmation card link for authorization and render as
+ * their own rows. Other card context messages and runtime messages stay hidden.
+ */
 export function isTimelineMessage(message: TeamHubMessage) {
   return (
-    !message.card_context_message_id && message.message_kind !== "agent_runtime"
+    message.message_kind !== "agent_runtime" &&
+    (!message.card_context_message_id ||
+      message.segments.some((segment) => segment.type === "mcp_app"))
   );
 }
 

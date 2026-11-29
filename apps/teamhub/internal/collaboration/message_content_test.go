@@ -30,6 +30,7 @@ func TestNormalizeMessageCreateRequest(t *testing.T) {
 		{name: "reconstruction mismatch", request: `{"raw_message":"one","segments":[{"type":"text","content":"two"}]}`, wantInvalid: true},
 		{name: "invalid skill token", request: `{"raw_message":"summarize","segments":[{"type":"skill","content":"summarize","target":"agent_reviewer","skill_id":"skill_summarize","manifest_version":"1.0.0"}]}`, wantInvalid: true},
 		{name: "client supplied file metadata", request: `{"raw_message":"report","segments":[{"type":"file","content":"report","document_id":"document_1","document_version_id":"version_1","filename":"spoof.pdf","media_type":"application/pdf"}]}`, wantInvalid: true},
+		{name: "Human MCP App rejected", request: `{"raw_message":"App","segments":[{"type":"mcp_app","content":"App","resource_uri":"ui://a/v","html":"<p></p>","tool_input":{},"operator_actor_id":"actor_1"}]}`, wantInvalid: true},
 		{name: "Human meeting notes rejected", request: `{"raw_message":"Meeting summary","segments":[{"type":"meeting_notes","content":"Meeting summary","capture_id":"capture_1"}]}`, wantInvalid: true},
 		{name: "invalid Document presentation", request: `{"raw_message":"report","segments":[{"type":"document","content":"report","document_id":"document_1","presentation":"banner"}]}`, wantInvalid: true},
 	}
@@ -144,6 +145,27 @@ func TestStoredMeetingNotesReadAndForwardAsText(t *testing.T) {
 		`[{"type":"meeting_notes","content":"x","capture_id":"capture/1"}]`,
 		`[{"type":"meeting_notes","content":"x"}]`,
 		`[{"type":"meeting_notes","content":"x","capture_id":"capture_1","title":"T"}]`,
+	} {
+		if _, err := storedMessageContent("x", []byte(bad)); err == nil {
+			t.Fatalf("%s accepted", bad)
+		}
+	}
+}
+
+func TestStoredMcpAppReadsAndForwardsAsText(t *testing.T) {
+	encoded := []byte(`[{"type":"mcp_app","content":"Dashboard","resource_uri":"ui://app/view.html","html":"<p>App</p>","tool_input":{"q":1},"operator_actor_id":"actor_owner"}]`)
+	stored, err := storedMessageContent("Dashboard", encoded)
+	if err != nil || len(stored.segments) != 1 {
+		t.Fatalf("stored=%+v err=%v", stored, err)
+	}
+	forwarded, err := forwardedMessageContent("Dashboard", encoded)
+	if err != nil || string(forwarded.encoded) != `[{"content":"Dashboard","type":"text"}]` {
+		t.Fatalf("forwarded=%s err=%v", forwarded.encoded, err)
+	}
+	for _, bad := range []string{
+		`[{"type":"mcp_app","content":"x","resource_uri":"https://a","html":"<p></p>","tool_input":{},"operator_actor_id":"actor_owner"}]`,
+		`[{"type":"mcp_app","content":"x","resource_uri":"ui://a","html":"<p></p>","tool_input":{}}]`,
+		`[{"type":"mcp_app","content":"x","resource_uri":"ui://a","html":"<p></p>","tool_input":{},"operator_actor_id":"actor_owner","extra":1}]`,
 	} {
 		if _, err := storedMessageContent("x", []byte(bad)); err == nil {
 			t.Fatalf("%s accepted", bad)

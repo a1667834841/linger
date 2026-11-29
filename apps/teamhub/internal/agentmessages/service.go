@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/keywordsearch"
+	"github.com/simplexai-labs/linger/apps/teamhub/internal/messagecreation"
 	"github.com/simplexai-labs/linger/apps/teamhub/internal/store"
 )
 
@@ -186,8 +187,12 @@ func readPage(ctx context.Context, queries *store.Queries, params store.ReadAgen
 		}
 	}
 	for _, row := range rows {
+		segments, err := messagecreation.AgentVisibleSegments(row.Segments)
+		if err != nil {
+			return result, err
+		}
 		message := Message{RoomHandoff: handoffs[row.MessageID], MessageID: row.MessageID, InboxID: row.InboxID, AuthorActorID: row.AuthorActorID,
-			Author: row.Author, AuthorKind: row.AuthorKind, Body: row.Body, Segments: row.Segments,
+			Author: row.Author, AuthorKind: row.AuthorKind, Body: row.Body, Segments: segments,
 			MessageKind: row.MessageKind, CreatedAt: row.CreatedAt.Time,
 			ContextMessageIDs: []string{}, ResourceReferences: []Resource{}}
 		if err := json.Unmarshal(row.ContextMessageIds, &message.ContextMessageIDs); err != nil {

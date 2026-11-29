@@ -38,7 +38,7 @@ export function useComposerTextarea({
     updateBody,
     visibleBody,
   },
-  insertion: { insertMentionAtCursor },
+  insertion: { appendMcpAppMessage, insertMentionAtCursor },
   picker: { applyMentionQuery, setSkillQuery },
   ref,
   voiceModeEntered,
@@ -62,6 +62,7 @@ export function useComposerTextarea({
       // Continue an existing draft rather than typing ahead of it.
       textarea?.setSelectionRange(textarea.value.length, textarea.value.length);
     },
+    insertMcpAppMessage: appendMcpAppMessage,
     insertMention: insertMentionAtCursor,
   }));
 

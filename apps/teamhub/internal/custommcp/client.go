@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
@@ -23,9 +24,13 @@ import (
 const (
 	requestTimeout = 15 * time.Second
 	toolTimeout    = 55 * time.Second
-	maxResponse    = 1 << 20
-	maxTools       = 200
-	protocol       = "2025-11-25"
+	// appResourceTimeout bounds reading a declared App resource. It stays
+	// shorter than requestTimeout so a slow resource delays the tool outcome
+	// less; a resource failure only drops the UI.
+	appResourceTimeout = 5 * time.Second
+	maxResponse        = 1 << 20
+	maxTools           = 200
+	protocol           = "2025-11-25"
 )
 
 var (
@@ -87,17 +92,19 @@ type Tool struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"inputSchema"`
+	Meta        *ToolMeta       `json:"_meta,omitempty"`
 }
 
 // Client opens short-lived Streamable HTTP sessions under a network policy.
 type Client struct {
 	http   *http.Client
 	policy NetworkPolicy
+	logger *slog.Logger
 }
 
 // NewClient validates the actual dial destination and does not follow redirects.
 func NewClient(policy NetworkPolicy) *Client {
-	return &Client{policy: policy, http: &http.Client{
+	return &Client{policy: policy, logger: slog.Default(), http: &http.Client{
 		Transport: &http.Transport{
 			DialContext:            policy.dialContext,
 			ForceAttemptHTTP2:      true,
@@ -108,6 +115,13 @@ func NewClient(policy NetworkPolicy) *Client {
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}
+}
+
+// SetLogger routes skipped-resource reasons to the service logger.
+func (c *Client) SetLogger(logger *slog.Logger) {
+	if logger != nil {
+		c.logger = logger
+	}
 }
 
 func (policy NetworkPolicy) dialContext(ctx context.Context, network, address string) (net.Conn, error) {
@@ -164,7 +178,7 @@ func (c *Client) Discover(ctx context.Context, endpoint, token string) ([]Tool, 
 			if tool.Name == "" || len(tool.Name) > 128 || strings.ContainsAny(tool.Name, "\x00\r\n") ||
 				len(tool.Description) > 8192 || len(tool.InputSchema) > 32<<10 ||
 				json.Unmarshal(tool.InputSchema, &schema) != nil || schema.Type != "object" || seen[tool.Name] ||
-				containsToken(tool.Name, token) || containsToken(tool.Description, token) || replyContainsToken(tool.InputSchema, token) {
+				!tool.validUI(token) || containsToken(tool.Name, token) || containsToken(tool.Description, token) || replyContainsToken(tool.InputSchema, token) {
 				return nil, ErrUnavailable
 			}
 			seen[tool.Name] = true
@@ -183,17 +197,31 @@ func (c *Client) Discover(ctx context.Context, endpoint, token string) ([]Tool, 
 
 // Call invokes one tool without retrying an operation that may have run.
 func (c *Client) Call(ctx context.Context, endpoint, token, name string, arguments map[string]any) (json.RawMessage, error) {
+	output, err := c.call(ctx, endpoint, token, name, arguments, "")
+	return output.Result, err
+}
+
+// CallWithUI invokes an approved tool and reads its declared UI in the same session.
+// A failed resource read only drops the UI and must not cause a tool retry.
+func (c *Client) CallWithUI(ctx context.Context, endpoint, token string, tool Tool, arguments map[string]any) (CallResult, error) {
+	if !tool.validUI(token) {
+		return CallResult{}, errors.Join(ErrNotDispatched, ErrInvalid)
+	}
+	return c.call(ctx, endpoint, token, tool.Name, arguments, tool.resourceURI())
+}
+
+func (c *Client) call(ctx context.Context, endpoint, token, name string, arguments map[string]any, resourceURI string) (CallResult, error) {
 	handshake, cancelHandshake := context.WithTimeout(ctx, requestTimeout)
 	session, err := c.open(handshake, endpoint, token)
 	cancelHandshake()
 	if err != nil {
-		return nil, errors.Join(ErrNotDispatched, err)
+		return CallResult{}, errors.Join(ErrNotDispatched, err)
 	}
 	defer session.close(ctx)
 	call, cancelCall := context.WithTimeout(ctx, toolTimeout)
 	defer cancelCall()
 	if err := call.Err(); err != nil {
-		return nil, errors.Join(ErrNotDispatched, err)
+		return CallResult{}, errors.Join(ErrNotDispatched, err)
 	}
 	// A nil map would encode as JSON null, which servers validating the tool schema reject.
 	if arguments == nil {
@@ -202,14 +230,37 @@ func (c *Client) Call(ctx context.Context, endpoint, token, name string, argumen
 	var result json.RawMessage
 	err = session.post(call, 2, "tools/call", map[string]any{"name": name, "arguments": arguments}, &result)
 	if err == nil && replyContainsToken(result, token) {
-		return nil, ErrUnavailable
+		return CallResult{}, ErrUnavailable
 	}
 	// Server text never carries the caller's token back to the user.
 	var rpc *RPCError
 	if errors.As(err, &rpc) && containsToken(rpc.Message, token) {
-		return nil, ErrUnavailable
+		return CallResult{}, ErrUnavailable
 	}
-	return result, err
+	if err != nil {
+		return CallResult{}, err
+	}
+	output := CallResult{Result: result}
+	var status struct {
+		IsError bool `json:"isError"`
+	}
+	if resourceURI != "" && json.Unmarshal(result, &status) == nil && !status.IsError {
+		read, cancelRead := context.WithTimeout(ctx, appResourceTimeout)
+		// A resource failure discards only the UI: the tool already ran, so
+		// retrying would repeat its effects.
+		resource, readErr := session.readUI(read, resourceURI)
+		cancelRead()
+		if readErr != nil {
+			logger := c.logger
+			if logger == nil {
+				logger = slog.Default()
+			}
+			logger.WarnContext(ctx, "custommcp.app_resource_skipped", "reason", skipReason(readErr))
+		} else {
+			output.UI = resource
+		}
+	}
+	return output, nil
 }
 
 func containsToken(value, token string) bool {
@@ -272,8 +323,10 @@ func (c *Client) open(ctx context.Context, endpoint, token string) (*session, er
 	}
 	err = s.post(ctx, 1, "initialize", map[string]any{
 		"protocolVersion": protocol,
-		"capabilities":    struct{}{},
-		"clientInfo":      map[string]string{"name": "linger", "version": "1"},
+		"capabilities": map[string]any{"extensions": map[string]any{
+			"io.modelcontextprotocol/ui": map[string]any{"mimeTypes": []string{appMIMEType}},
+		}},
+		"clientInfo": map[string]string{"name": "linger", "version": "1"},
 	}, &initialized)
 	if err != nil {
 		return nil, err
@@ -374,7 +427,7 @@ func (s *session) post(ctx context.Context, id int, method string, params, resul
 		}
 	case http.StatusOK:
 		if id != 0 {
-			if err := decodeReply(response, id, result); err != nil {
+			if err := decodeReplyLimit(response, id, result, responseLimit(method)); err != nil {
 				return err
 			}
 			if method == "initialize" {
@@ -389,7 +442,7 @@ func (s *session) post(ctx context.Context, id int, method string, params, resul
 	return ErrUnavailable
 }
 
-func decodeReply(response *http.Response, id int, result any) error {
+func decodeReplyLimit(response *http.Response, id int, result any, limit int) error {
 	decode := func(raw []byte) (bool, error) {
 		var reply struct {
 			JSONRPC string          `json:"jsonrpc"`
@@ -413,12 +466,12 @@ func decodeReply(response *http.Response, id int, result any) error {
 		}
 		return true, nil
 	}
-	body := io.LimitReader(response.Body, maxResponse+1)
+	body := io.LimitReader(response.Body, int64(limit)+1)
 	mediaType, _, _ := mime.ParseMediaType(response.Header.Get("Content-Type"))
 	switch mediaType {
 	case "application/json":
 		raw, err := io.ReadAll(body)
-		if err == nil && len(raw) <= maxResponse {
+		if err == nil && len(raw) <= limit {
 			if matched, err := decode(raw); matched {
 				return err
 			}
@@ -426,7 +479,7 @@ func decodeReply(response *http.Response, id int, result any) error {
 	case "text/event-stream":
 		// A server may keep the stream open after the matching reply.
 		scanner := bufio.NewScanner(body)
-		scanner.Buffer(make([]byte, 4096), maxResponse)
+		scanner.Buffer(make([]byte, 4096), limit)
 		var event bytes.Buffer
 		for scanner.Scan() {
 			line := scanner.Text()
